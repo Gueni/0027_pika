@@ -1,0 +1,70 @@
+package com.pika.gallery.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore("pika_prefs")
+
+data class Settings(
+    val gridColumns: Int = 4,
+    /** 0 = system, 1 = light, 2 = dark */
+    val themeMode: Int = 0,
+    val dynamicColor: Boolean = true,
+    val amoled: Boolean = false,
+    val driveConnected: Boolean = false,
+    val driveEmail: String? = null,
+    val driveRootId: String? = null,
+    val rootFolderName: String = "Pika Backup",
+    val wifiOnly: Boolean = true,
+    val chargingOnly: Boolean = false,
+    val intervalHours: Int = 6,
+    val lastSync: Long = 0L,
+)
+
+object Keys {
+    val GRID = intPreferencesKey("grid_columns")
+    val THEME = intPreferencesKey("theme_mode")
+    val DYNAMIC = booleanPreferencesKey("dynamic_color")
+    val AMOLED = booleanPreferencesKey("amoled")
+    val DRIVE_CONNECTED = booleanPreferencesKey("drive_connected")
+    val DRIVE_EMAIL = stringPreferencesKey("drive_email")
+    val DRIVE_ROOT = stringPreferencesKey("drive_root")
+    val ROOT_NAME = stringPreferencesKey("root_name")
+    val WIFI_ONLY = booleanPreferencesKey("wifi_only")
+    val CHARGING_ONLY = booleanPreferencesKey("charging_only")
+    val INTERVAL = intPreferencesKey("interval_hours")
+    val LAST_SYNC = longPreferencesKey("last_sync")
+}
+
+class Prefs(context: Context) {
+    private val ds = context.applicationContext.dataStore
+
+    val settings: Flow<Settings> = ds.data.map { p ->
+        Settings(
+            gridColumns = p[Keys.GRID] ?: 4,
+            themeMode = p[Keys.THEME] ?: 0,
+            dynamicColor = p[Keys.DYNAMIC] ?: true,
+            amoled = p[Keys.AMOLED] ?: false,
+            driveConnected = p[Keys.DRIVE_CONNECTED] ?: false,
+            driveEmail = p[Keys.DRIVE_EMAIL],
+            driveRootId = p[Keys.DRIVE_ROOT],
+            rootFolderName = p[Keys.ROOT_NAME] ?: "Pika Backup",
+            wifiOnly = p[Keys.WIFI_ONLY] ?: true,
+            chargingOnly = p[Keys.CHARGING_ONLY] ?: false,
+            intervalHours = p[Keys.INTERVAL] ?: 6,
+            lastSync = p[Keys.LAST_SYNC] ?: 0L,
+        )
+    }
+
+    suspend fun update(block: (MutablePreferences) -> Unit) {
+        ds.edit { block(it) }
+    }
+}

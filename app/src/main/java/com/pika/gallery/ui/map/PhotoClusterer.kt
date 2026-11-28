@@ -23,25 +23,48 @@ import org.osmdroid.events.DelayedMapListener
 import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.ITileSource
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import kotlin.math.max
 
+/** Esri ArcGIS tiles use z/y/x ordering. */
+private class EsriTileSource(name: String, service: String, maxZoom: Int, copyright: String) :
+    OnlineTileSourceBase(
+        name, 1, maxZoom, 256, "",
+        arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/$service/MapServer/tile/"),
+        copyright,
+    ) {
+    override fun getTileURLString(pMapTileIndex: Long): String =
+        baseUrl + MapTileIndex.getZoom(pMapTileIndex) + "/" +
+            MapTileIndex.getY(pMapTileIndex) + "/" + MapTileIndex.getX(pMapTileIndex)
+}
+
+enum class MapStyle(val label: String) { STANDARD("Map"), SATELLITE("Satellite"), DARK("Dark") }
+
 object Tiles {
-    private fun carto(style: String) = arrayOf(
-        "https://a.basemaps.cartocdn.com/$style/",
-        "https://b.basemaps.cartocdn.com/$style/",
-        "https://c.basemaps.cartocdn.com/$style/",
-        "https://d.basemaps.cartocdn.com/$style/",
-    )
+    private val standard: ITileSource = TileSourceFactory.MAPNIK
+    private val satellite: ITileSource =
+        EsriTileSource("EsriImagery", "World_Imagery", 19, "Imagery © Esri, Maxar, Earthstar Geographics")
+    private val dark: ITileSource =
+        EsriTileSource("EsriDarkGray", "Canvas/World_Dark_Gray_Base", 16, "© Esri, HERE, Garmin, © OpenStreetMap contributors")
 
-    const val ATTRIBUTION = "© OpenStreetMap contributors © CARTO"
+    fun source(style: MapStyle): ITileSource = when (style) {
+        MapStyle.STANDARD -> standard
+        MapStyle.SATELLITE -> satellite
+        MapStyle.DARK -> dark
+    }
 
-    val light = XYTileSource("CartoVoyager", 1, 20, 256, "@2x.png", carto("rastertiles/voyager"), ATTRIBUTION)
-    val dark = XYTileSource("CartoDarkMatter", 1, 20, 256, "@2x.png", carto("dark_all"), ATTRIBUTION)
+    fun attribution(style: MapStyle): String = when (style) {
+        MapStyle.STANDARD -> "© OpenStreetMap contributors"
+        MapStyle.SATELLITE -> "Imagery © Esri, Maxar, Earthstar Geographics"
+        MapStyle.DARK -> "© Esri, HERE, Garmin, © OpenStreetMap contributors"
+    }
 }
 
 /**

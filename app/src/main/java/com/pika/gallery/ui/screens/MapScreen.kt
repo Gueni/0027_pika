@@ -64,8 +64,17 @@ import com.pika.gallery.data.GeoMedia
 import com.pika.gallery.data.Media
 import com.pika.gallery.ui.MainViewModel
 import com.pika.gallery.ui.components.MediaThumb
+import com.pika.gallery.ui.map.MapStyle
 import com.pika.gallery.ui.map.PhotoClusterer
 import com.pika.gallery.ui.map.Tiles
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Satellite
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.saveable.rememberSaveable
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 
@@ -109,8 +118,10 @@ fun MapScreen(vm: MainViewModel, onOpenViewer: (List<Media>, Int) -> Unit) {
         )
     }
     var fitted by remember { mutableStateOf(false) }
+    var style by rememberSaveable { mutableStateOf(if (dark) MapStyle.DARK else MapStyle.STANDARD) }
+    var layersMenu by remember { mutableStateOf(false) }
 
-    LaunchedEffect(dark) { mapView.setTileSource(if (dark) Tiles.dark else Tiles.light) }
+    LaunchedEffect(style) { mapView.setTileSource(Tiles.source(style)) }
     LaunchedEffect(geo) {
         clusterer.setItems(geo)
         if (!fitted && geo.isNotEmpty()) {
@@ -137,6 +148,7 @@ fun MapScreen(vm: MainViewModel, onOpenViewer: (List<Media>, Int) -> Unit) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 6.dp,
             ) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,6 +165,30 @@ fun MapScreen(vm: MainViewModel, onOpenViewer: (List<Media>, Int) -> Unit) {
                 }
             }
             Spacer(Modifier.weight(1f))
+            Box {
+                FilledTonalIconButton(onClick = { layersMenu = true }) {
+                    Icon(Icons.Rounded.Layers, "Map style")
+                }
+                DropdownMenu(expanded = layersMenu, onDismissRequest = { layersMenu = false }) {
+                    MapStyle.entries.forEach { s ->
+                        DropdownMenuItem(
+                            text = { Text(s.label) },
+                            leadingIcon = {
+                                Icon(
+                                    when (s) {
+                                        MapStyle.STANDARD -> Icons.Rounded.Map
+                                        MapStyle.SATELLITE -> Icons.Rounded.Satellite
+                                        MapStyle.DARK -> Icons.Rounded.DarkMode
+                                    }, null,
+                                )
+                            },
+                            trailingIcon = { if (s == style) Icon(Icons.Rounded.Check, null) },
+                            onClick = { style = s; layersMenu = false },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
             FilledTonalIconButton(onClick = { clusterer.fitAll(animated = true) }) {
                 Icon(Icons.Rounded.CenterFocusStrong, "Show all")
             }
@@ -198,7 +234,7 @@ fun MapScreen(vm: MainViewModel, onOpenViewer: (List<Media>, Int) -> Unit) {
         // Bottom carousel with what's visible in the viewport
         AnimatedVisibility(
             visible = visible.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 92.dp),
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
@@ -207,6 +243,7 @@ fun MapScreen(vm: MainViewModel, onOpenViewer: (List<Media>, Int) -> Unit) {
                     Modifier.padding(start = 16.dp, bottom = 8.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     shadowElevation = 4.dp,
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,10 +269,10 @@ fun MapScreen(vm: MainViewModel, onOpenViewer: (List<Media>, Int) -> Unit) {
         }
 
         Text(
-            Tiles.ATTRIBUTION,
+            Tiles.attribution(style),
             fontSize = 9.sp,
-            color = if (dark) Color(0xAAFFFFFF) else Color(0xAA000000),
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 84.dp),
+            color = if (style == MapStyle.STANDARD) Color(0xAA000000) else Color(0xCCFFFFFF),
+            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 10.dp, bottom = 76.dp),
         )
     }
 }

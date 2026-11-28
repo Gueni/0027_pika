@@ -35,10 +35,10 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    fun progress(context: Context, done: Int, total: Int, name: String): Notification =
+    fun progress(context: Context, done: Int, total: Int, name: String, downloading: Boolean = false): Notification =
         NotificationCompat.Builder(context, SYNC_CHANNEL)
             .setSmallIcon(R.drawable.ic_cloud_upload)
-            .setContentTitle("Backing up to Google Drive")
+            .setContentTitle(if (downloading) "Downloading from Google Drive" else "Backing up to Google Drive")
             .setContentText(if (total == 0) "Checking for new photos…" else "$done of $total · $name")
             .setProgress(total, done, total == 0)
             .setOngoing(true)

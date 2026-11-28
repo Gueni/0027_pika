@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -109,9 +110,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenSync: () -> Unit
             }
 
             Group("Library") {
-                Row(Icons.Rounded.PhotoLibrary, "Library", "${media.size} items · ${geo.size} with location")
+                SettingRow(Icons.Rounded.PhotoLibrary, "Library", "${media.size} items · ${geo.size} with location")
                 if (!fullAccess) {
-                    Row(Icons.Rounded.VerifiedUser, "Limited photo access", "Pika can only see photos you picked. Tap to allow all.") {
+                    SettingRow(Icons.Rounded.VerifiedUser, "Limited photo access", "Pika can only see photos you picked. Tap to allow all.") {
                         permLauncher.launch(mediaPermissions())
                     }
                 }
@@ -125,19 +126,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenSync: () -> Unit
                         )
                     }
                 }
-                Row(
+                SettingRow(
                     Icons.Rounded.TravelExplore, "Location & camera index",
                     if (index.running) "Scanning ${index.done}/${index.total}…" else "Up to date — tap to rebuild",
                 ) { vm.rebuildIndex() }
                 if (!vm.indexer.hasLocationPermission()) {
-                    Row(Icons.Rounded.Refresh, "Allow media location", "Needed to read GPS from photos") {
+                    SettingRow(Icons.Rounded.Refresh, "Allow media location", "Needed to read GPS from photos") {
                         permLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))
                     }
                 }
             }
 
             Group("Cloud") {
-                Row(
+                SettingRow(
                     Icons.Rounded.CloudUpload, "Google Drive backup",
                     if (s.driveConnected) "Connected${s.driveEmail?.let { " · $it" } ?: ""}" else "Not connected",
                     onClick = onOpenSync,
@@ -145,8 +146,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenSync: () -> Unit
             }
 
             Group("About") {
-                Row(Icons.Rounded.DarkMode, "Pika Gallery", "Version 1.0 · Maps © OpenStreetMap contributors, © CARTO")
-                Row(Icons.Rounded.Info, "Privacy", "Everything stays on your phone. Only folders you choose are uploaded to your own Google Drive.")
+                SettingRow(Icons.Rounded.DarkMode, "Pika Gallery", "Version 1.0 · Maps © OpenStreetMap contributors, © CARTO")
+                SettingRow(Icons.Rounded.Info, "Privacy", "Everything stays on your phone. Only folders you choose are uploaded to your own Google Drive.")
             }
         }
     }
@@ -166,7 +167,7 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Row(icon: ImageVector, title: String, subtitle: String, onClick: (() -> Unit)? = null) {
+private fun SettingRow(icon: ImageVector, title: String, subtitle: String, onClick: (() -> Unit)? = null) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
@@ -188,12 +189,4 @@ private fun SwitchRow(icon: ImageVector, title: String, subtitle: String, checke
     )
 }
 
-private fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
-    this.then(androidx.compose.foundation.Modifier_clickable(onClick))
-
-@Suppress("FunctionName")
-private fun androidx.compose.foundation.Modifier_clickable(onClick: () -> Unit): Modifier =
-    Modifier.clickableCompat(onClick)
-
-private fun Modifier.clickableCompat(onClick: () -> Unit): Modifier =
-    androidx.compose.ui.composed { this.then(androidx.compose.foundation.clickable(onClick = onClick).let { Modifier }) }
+private fun Modifier.clickableRow(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)

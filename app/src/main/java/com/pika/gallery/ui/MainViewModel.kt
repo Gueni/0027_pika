@@ -20,6 +20,7 @@ import com.pika.gallery.data.Fmt
 import com.pika.gallery.data.GeoMedia
 import com.pika.gallery.data.Keys
 import com.pika.gallery.data.Media
+import com.pika.gallery.data.MediaOps
 import com.pika.gallery.data.Memory
 import com.pika.gallery.data.MetaEntity
 import com.pika.gallery.data.PlaceEntity
@@ -181,6 +182,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val list = repo.loadAll()
             _media.value = list
             _loaded.value = true
+            if (viewerItems.isNotEmpty()) {
+                val byId = list.associateBy { it.id }
+                for (i in viewerItems.indices) {
+                    val fresh = byId[viewerItems[i].id] ?: continue
+                    if (fresh != viewerItems[i]) viewerItems[i] = fresh
+                }
+            }
             indexer.submit(list)
         }
     }
@@ -270,6 +278,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         data class Restore(override val ids: Set<Long>) : Pending
         data class Delete(override val ids: Set<Long>) : Pending
         data class Favorite(override val ids: Set<Long>, val value: Boolean) : Pending
+        class Write(override val ids: Set<Long>, val action: suspend () -> String) : Pending
     }
 
     private var pending: Pending? = null
@@ -280,7 +289,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             pending = p
             intentRequests.tryEmit(IntentSenderRequest.Builder(pi.intentSender).build())
         } catch (e: Exception) {
-            messages.tryEmit("That action isn't available for this item")
+            android.util.Log.w("PikaOps", "request failed", e); messages.tryEmit("Not possible: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
@@ -319,6 +328,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pending = null
         if (!ok) return
         when (p) {
+            is Pending.Write -> {
+                viewModelScope.launch {
+                    messages.tryEmit(p.action())
+                    refresh()
+                }
+                return
+            }
             is Pending.Trash, is Pending.Delete -> {
                 viewerItems.removeAll { it.id in p.ids }
                 _media.update { l -> l.filterNot { it.id in p.ids } }
@@ -341,6 +357,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refresh()
     }
+
+    // ---------- Move / copy / rename / edit ----------
+
+    var editorTarget by mutableStateOf<Media?>(null)
+
+    private val app get() = getApplication<Application>()
+
+    fun moveTo(items: List<Media>, relPath: String) {
+        val list = items.filter { it.id > 0 }
+        if (list.isEmpty()) return
+        request(Pending.Write(list.map { it.id }.toSet()) {
+            MediaOps.move(app, list, relPath).message("Moved")
+        }) { MediaStore.createWriteRequest(resolver, list.map { it.uri }) }
+    }
+
+    fun copyTo(items: List<Media>, relPath: String) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            messages.tryEmit(MediaOps.copy(app, items, relPath).message("Copied"))
+            refresh()
+        }
+    }
+
+    fun rename(item: Media, newName: String) {
+        request(Pending.Write(setOf(item.id)) {
+            if (MediaOps.rename(app, item, newName)) "Renamed" else "Couldn't rename"
+        }) { MediaStore.createWriteRequest(resolver, listOf(item.uri)) }
+    }
+
+    fun saveEdited(item: Media, bitmap: android.graphics.Bitmap, overwrite: Boolean) {
+        if (overwrite) {
+            request(Pending.Write(setOf(item.id)) {
+                if (MediaOps.saveEdited(app, item, bitmap, true)) "Saved" else "Couldn't save"
+            }) { MediaStore.createWriteRequest(resolver, listOf(item.uri)) }
+        } else {
+            viewModelScope.launch {
+                messages.tryEmit(if (MediaOps.saveEdited(app, item, bitmap, false)) "Saved as a copy" else "Couldn't save")
+                refresh()
+            }
+        }
+    }
+
+    /** Folders offered as move/copy targets (only paths Android accepts for media). */
+    fun folderTargets(): List<Pair<String, String>> =
+        albums.value.map { it.name to it.relativePath }
+            .filter { (_, p) -> p.startsWith("DCIM/") || p.startsWith("Pictures/") || p.startsWith("Movies/") }
+            .distinctBy { it.second }
 
     // ---------- Settings ----------
 
@@ -416,6 +479,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun syncNow() = SyncWorker.syncNow(getApplication(), settings.value)
+
+    /** Lists sub-folders of a Drive folder ("root" = My Drive) for the destination picker. */
+    suspend fun driveFolders(parentId: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val token = com.pika.gallery.sync.DriveAuth.silentToken(app) ?: throw IllegalStateException("Reconnect Google Drive first")
+        DriveApi(token).listFolders(parentId)
+    }
+
+    fun setDriveRoot(id: String, name: String) {
+        viewModelScope.launch {
+            prefs.update {
+                it[Keys.DRIVE_ROOT] = id
+                it[Keys.ROOT_NAME] = name
+            }
+            db.sync().resetDriveFolders()
+            messages.tryEmit("Backing up into \"$name\"")
+        }
+    }
+
+    fun setDownloadFromDrive(on: Boolean) {
+        viewModelScope.launch {
+            prefs.update { it[Keys.DOWNLOAD] = on }
+            if (on) syncNow()
+        }
+    }
+
+    fun setFlat(flat: Boolean) {
+        viewModelScope.launch {
+            prefs.update { it[Keys.FLAT] = flat }
+            db.sync().resetDriveFolders()
+        }
+    }
 
     private suspend fun reschedule() {
         val s = prefs.settings.first()

@@ -62,6 +62,7 @@ import com.pika.gallery.data.Fmt
 import com.pika.gallery.data.Media
 import com.pika.gallery.data.MediaDetails
 import com.pika.gallery.ui.components.Intents
+import com.pika.gallery.ui.map.MapStyle
 import com.pika.gallery.ui.map.Tiles
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -217,7 +218,7 @@ private fun MiniMap(lat: Double, lng: Double, modifier: Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val map = remember(lat, lng) {
         MapView(ctx).apply {
-            setTileSource(if (dark) Tiles.dark else Tiles.light)
+            setTileSource(Tiles.source(if (dark) MapStyle.DARK else MapStyle.STANDARD))
             isTilesScaledToDpi = true
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             setMultiTouchControls(false)

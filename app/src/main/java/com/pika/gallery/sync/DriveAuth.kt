@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 
 object DriveAuth {
-    /** Only files/folders created by Pika are visible to it — no access to the rest of the Drive. */
-    const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+    /** Full Drive access: needed to see files already in your folders (e.g. synced from the PC) and skip them. */
+    const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive"
 
     private fun request(): AuthorizationRequest = AuthorizationRequest.builder()
         .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
@@ -43,12 +43,16 @@ object DriveAuth {
         }
     }
 
-    fun explain(e: Throwable): String = when ((e as? ApiException)?.statusCode) {
+    fun explain(e: Throwable): String = if (e.message?.contains("UNREGISTERED_ON_API_CONSOLE") == true) {
+        "Google doesn't know this app yet. Create the Android OAuth client in Google Cloud Console " +
+            "using the package name and SHA-1 below, then try again (it can take a few minutes to activate)."
+    } else when ((e as? ApiException)?.statusCode) {
         10 -> "Google sign-in isn't set up for this build yet (DEVELOPER_ERROR). " +
             "Create the Android OAuth client shown under \"Setup\" below, then try again."
         7 -> "Network error — check your connection."
-        16, 12501 -> "Sign-in was cancelled."
-        else -> e.message ?: e.javaClass.simpleName
+        16, 12501 -> "Sign-in was cancelled (code ${(e as ApiException).statusCode}). If you didn't cancel it yourself, " +
+            "the OAuth client for this app probably isn't set up yet — see \"Setup\" below."
+        else -> "Google error: " + (e.message ?: e.javaClass.simpleName)
     }
 
     fun signingSha1(context: Context): String = try {

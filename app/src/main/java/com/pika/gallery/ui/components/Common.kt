@@ -23,6 +23,27 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.FileCopy
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -96,10 +117,110 @@ fun RowScope.StandardSelectionActions(
     IconButton(onClick = { vm.setFavorite(selected, !allFav); onSelection(emptySet()) }) {
         Icon(if (allFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favorite")
     }
-    IconButton(onClick = { onSelection(all.map { it.id }.toSet()) }) { Icon(Icons.Rounded.SelectAll, "Select all") }
     IconButton(onClick = { vm.trash(selected); onSelection(emptySet()) }) {
         Icon(Icons.Rounded.DeleteOutline, "Move to trash")
     }
+    var menu by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf<String?>(null) } // "move" | "copy"
+    Box {
+        IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Select all") },
+                leadingIcon = { Icon(Icons.Rounded.SelectAll, null) },
+                onClick = { menu = false; onSelection(all.map { it.id }.toSet()) },
+            )
+            DropdownMenuItem(
+                text = { Text("Move to folder…") },
+                leadingIcon = { Icon(Icons.Rounded.DriveFileMove, null) },
+                onClick = { menu = false; picker = "move" },
+            )
+            DropdownMenuItem(
+                text = { Text("Copy to folder…") },
+                leadingIcon = { Icon(Icons.Rounded.FileCopy, null) },
+                onClick = { menu = false; picker = "copy" },
+            )
+        }
+    }
+    picker?.let { mode ->
+        FolderPickerDialog(
+            title = if (mode == "move") "Move ${selected.size} to…" else "Copy ${selected.size} to…",
+            targets = remember { vm.folderTargets() },
+            onDismiss = { picker = null },
+            onPick = { path ->
+                picker = null
+                if (mode == "move") vm.moveTo(selected, path) else vm.copyTo(selected, path)
+                onSelection(emptySet())
+            },
+        )
+    }
+}
+
+@Composable
+fun FolderPickerDialog(
+    title: String,
+    targets: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it.replace("/", "") },
+                        label = { Text("New folder") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = newName.isNotBlank(),
+                        onClick = { onPick("DCIM/${newName.trim()}/") },
+                    ) { Icon(Icons.Rounded.CreateNewFolder, "Create") }
+                }
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(targets) { (name, path) ->
+                        ListItem(
+                            headlineContent = { Text(name) },
+                            supportingContent = { Text(path, style = MaterialTheme.typography.labelSmall) },
+                            leadingContent = { Icon(Icons.Rounded.Folder, null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { onPick(path) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun RenameDialog(media: Media, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    var text by remember { mutableStateOf(media.name.substringBeforeLast('.')) }
+    val ext = media.name.substringAfterLast('.', "")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.replace("/", "") },
+                singleLine = true,
+                suffix = { if (ext.isNotEmpty()) Text(".$ext") },
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = { onRename(text.trim()) }) { Text("Rename") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

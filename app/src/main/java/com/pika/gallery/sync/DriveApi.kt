@@ -22,7 +22,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /** Minimal Google Drive v3 REST client (folders + resumable uploads). */
-class DriveApi(private val token: String) {
+class DriveApi(@Volatile var token: String) {
 
     class AuthException : Exception("Drive token rejected")
     class DriveHttpException(val code: Int, message: String) : Exception(message)
@@ -35,6 +35,8 @@ class DriveApi(private val token: String) {
 
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
+                .retryOnConnectionFailure(true)
                 .connectTimeout(30, TimeUnit.SECONDS)
                 .readTimeout(5, TimeUnit.MINUTES)
                 .writeTimeout(5, TimeUnit.MINUTES)
@@ -95,6 +97,99 @@ class DriveApi(private val token: String) {
             r.ensureOk()
             return JSONObject(r.body!!.string()).getString("id")
         }
+    }
+
+    data class DriveFile(
+        val id: String,
+        val name: String,
+        val size: Long,
+        val mimeType: String = "",
+        /** Capture time if Drive knows it (photo EXIF), else Drive creation time; epoch ms, 0 if unknown. */
+        val takenMs: Long = 0L,
+    )
+
+    /** Streams a Drive file's bytes into [out]. */
+    fun download(fileId: String, out: java.io.OutputStream) {
+        val url = "$FILES/$fileId?alt=media"
+        client.newCall(Request.Builder().url(url).auth().get().build()).execute().use { r ->
+            r.ensureOk()
+            r.body!!.byteStream().use { it.copyTo(out, 256 * 1024) }
+        }
+    }
+
+    private fun parseTaken(f: JSONObject): Long {
+        val exif = f.optJSONObject("imageMediaMetadata")?.optString("time").orEmpty()
+        if (exif.isNotBlank()) {
+            try {
+                return java.time.LocalDateTime.parse(exif, java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss"))
+                    .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            } catch (_: Exception) {
+            }
+        }
+        val created = f.optString("createdTime")
+        return try {
+            if (created.isBlank()) 0L else Instant.parse(created).toEpochMilli()
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    /** All non-folder files directly inside [folderId] (paginated). */
+    fun listChildren(folderId: String): List<DriveFile> {
+        val out = ArrayList<DriveFile>()
+        var pageToken: String? = null
+        do {
+            val url = FILES.toHttpUrl().newBuilder()
+                .addQueryParameter("q", "'$folderId' in parents and trashed=false and mimeType != '$FOLDER_MIME'")
+                .addQueryParameter("fields", "nextPageToken,files(id,name,size,mimeType,createdTime,imageMediaMetadata(time))")
+                .addQueryParameter("pageSize", "1000")
+                .addQueryParameter("spaces", "drive")
+                .apply { pageToken?.let { addQueryParameter("pageToken", it) } }
+                .build()
+            client.newCall(Request.Builder().url(url).auth().get().build()).execute().use { r ->
+                r.ensureOk()
+                val json = JSONObject(r.body!!.string())
+                val files = json.optJSONArray("files")
+                if (files != null) for (i in 0 until files.length()) {
+                    val f = files.getJSONObject(i)
+                    out += DriveFile(
+                        id = f.getString("id"),
+                        name = f.optString("name"),
+                        size = f.optString("size", "-1").toLongOrNull() ?: -1L,
+                        mimeType = f.optString("mimeType"),
+                        takenMs = parseTaken(f),
+                    )
+                }
+                pageToken = json.optString("nextPageToken").ifBlank { null }
+            }
+        } while (pageToken != null)
+        return out
+    }
+
+    /** Sub-folders of [parentId] ("root" = My Drive), sorted by name: (id, name). */
+    fun listFolders(parentId: String): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        var pageToken: String? = null
+        do {
+            val url = FILES.toHttpUrl().newBuilder()
+                .addQueryParameter("q", "'$parentId' in parents and trashed=false and mimeType = '$FOLDER_MIME'")
+                .addQueryParameter("fields", "nextPageToken,files(id,name)")
+                .addQueryParameter("pageSize", "1000")
+                .addQueryParameter("orderBy", "name")
+                .apply { pageToken?.let { addQueryParameter("pageToken", it) } }
+                .build()
+            client.newCall(Request.Builder().url(url).auth().get().build()).execute().use { r ->
+                r.ensureOk()
+                val json = JSONObject(r.body!!.string())
+                val files = json.optJSONArray("files")
+                if (files != null) for (i in 0 until files.length()) {
+                    val f = files.getJSONObject(i)
+                    out += f.getString("id") to f.optString("name")
+                }
+                pageToken = json.optString("nextPageToken").ifBlank { null }
+            }
+        } while (pageToken != null)
+        return out
     }
 
     fun ensureFolder(name: String, parentId: String?): String =

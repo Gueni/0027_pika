@@ -85,13 +85,18 @@ import coil.request.ImageRequest
 import com.pika.gallery.data.Fmt
 import com.pika.gallery.data.Media
 import com.pika.gallery.ui.MainViewModel
+import com.pika.gallery.ui.components.FolderPickerDialog
 import com.pika.gallery.ui.components.Intents
+import com.pika.gallery.ui.components.RenameDialog
+import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.FileCopy
 import com.pika.gallery.ui.components.MediaThumb
 import kotlinx.coroutines.delay
 import me.saket.telephoto.zoomable.coil.ZoomableAsyncImage
 
 @Composable
-fun ViewerScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun ViewerScreen(vm: MainViewModel, onBack: () -> Unit, onEdit: (Media) -> Unit) {
     val items = vm.viewerItems
     if (items.isEmpty()) {
         LaunchedEffect(Unit) { onBack() }
@@ -103,6 +108,8 @@ fun ViewerScreen(vm: MainViewModel, onBack: () -> Unit) {
     var showInfo by remember { mutableStateOf(false) }
     var slideshow by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var folderPicker by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf(false) }
     val meta by vm.meta.collectAsStateWithLifecycle()
     val places by vm.places.collectAsStateWithLifecycle()
     val current = items.getOrNull(pager.currentPage.coerceIn(0, items.lastIndex)) ?: return
@@ -188,6 +195,26 @@ fun ViewerScreen(vm: MainViewModel, onBack: () -> Unit) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
+                            text = { Text("Move to folder…") },
+                            leadingIcon = { Icon(Icons.Rounded.DriveFileMove, null) },
+                            onClick = { menu = false; folderPicker = "move" },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy to folder…") },
+                            leadingIcon = { Icon(Icons.Rounded.FileCopy, null) },
+                            onClick = { menu = false; folderPicker = "copy" },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename") },
+                            leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) },
+                            onClick = { menu = false; renaming = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Edit in another app") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                            onClick = { menu = false; Intents.edit(ctx, current) },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Set as wallpaper / contact") },
                             leadingIcon = { Icon(Icons.Rounded.Wallpaper, null) },
                             onClick = { menu = false; Intents.setAs(ctx, current) },
@@ -222,7 +249,9 @@ fun ViewerScreen(vm: MainViewModel, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ViewerAction(Icons.Rounded.Share, "Share") { Intents.share(ctx, listOf(current)) }
-                ViewerAction(Icons.Rounded.Edit, "Edit") { Intents.edit(ctx, current) }
+                ViewerAction(Icons.Rounded.Edit, "Edit") {
+                    if (current.isVideo || current.id < 0) Intents.edit(ctx, current) else onEdit(current)
+                }
                 val fav = current.isFavorite
                 val heart by animateFloatAsState(if (fav) 1.15f else 1f, spring(dampingRatio = 0.35f), label = "heart")
                 IconButton(onClick = { vm.setFavorite(listOf(current), !fav) }) {
@@ -235,6 +264,24 @@ fun ViewerScreen(vm: MainViewModel, onBack: () -> Unit) {
                 ViewerAction(Icons.Rounded.Info, "Info") { showInfo = true }
                 ViewerAction(Icons.Rounded.DeleteOutline, "Trash") { vm.trash(listOf(current)) }
             }
+        }
+    }
+
+    folderPicker?.let { mode ->
+        FolderPickerDialog(
+            title = if (mode == "move") "Move to…" else "Copy to…",
+            targets = remember { vm.folderTargets() },
+            onDismiss = { folderPicker = null },
+            onPick = { path ->
+                folderPicker = null
+                if (mode == "move") vm.moveTo(listOf(current), path) else vm.copyTo(listOf(current), path)
+            },
+        )
+    }
+    if (renaming) {
+        RenameDialog(current, onDismiss = { renaming = false }) { name ->
+            renaming = false
+            vm.rename(current, name)
         }
     }
 

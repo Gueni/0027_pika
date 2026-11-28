@@ -27,6 +27,10 @@ data class Settings(
     val chargingOnly: Boolean = false,
     val intervalHours: Int = 6,
     val lastSync: Long = 0L,
+    /** Upload straight into the chosen Drive folder instead of one sub-folder per album. */
+    val flatUpload: Boolean = false,
+    /** Two-way: also download files that exist only in the Drive folders. */
+    val downloadFromDrive: Boolean = true,
 )
 
 object Keys {
@@ -42,6 +46,8 @@ object Keys {
     val CHARGING_ONLY = booleanPreferencesKey("charging_only")
     val INTERVAL = intPreferencesKey("interval_hours")
     val LAST_SYNC = longPreferencesKey("last_sync")
+    val FLAT = booleanPreferencesKey("flat_upload")
+    val DOWNLOAD = booleanPreferencesKey("download_from_drive")
 }
 
 class Prefs(context: Context) {
@@ -61,6 +67,8 @@ class Prefs(context: Context) {
             chargingOnly = p[Keys.CHARGING_ONLY] ?: false,
             intervalHours = p[Keys.INTERVAL] ?: 6,
             lastSync = p[Keys.LAST_SYNC] ?: 0L,
+            flatUpload = p[Keys.FLAT] ?: false,
+            downloadFromDrive = p[Keys.DOWNLOAD] ?: true,
         )
     }
 

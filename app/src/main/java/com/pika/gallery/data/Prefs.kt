@@ -36,6 +36,10 @@ data class Settings(
     val sortDesc: Boolean = true,
     /** GroupBy ordinal: 0 auto, 1 day, 2 month, 3 year, 4 album, 5 none */
     val groupBy: Int = 0,
+    /** MediaStore ids of old HEIC/MOV copies (replaced by JPG/MP4 in Drive) waiting for the user's OK to remove. */
+    val pendingReplaced: List<Long> = emptyList(),
+    /** MediaStore ids of files changed in Drive that need write permission to be updated here. */
+    val pendingUpdate: List<Long> = emptyList(),
 )
 
 object Keys {
@@ -56,6 +60,8 @@ object Keys {
     val SORT_BY = intPreferencesKey("sort_by")
     val SORT_DESC = booleanPreferencesKey("sort_desc")
     val GROUP_BY = intPreferencesKey("group_by")
+    val PENDING_REPLACED = stringPreferencesKey("pending_replaced")
+    val PENDING_UPDATE = stringPreferencesKey("pending_update")
 }
 
 class Prefs(context: Context) {
@@ -80,6 +86,8 @@ class Prefs(context: Context) {
             sortBy = p[Keys.SORT_BY] ?: 0,
             sortDesc = p[Keys.SORT_DESC] ?: true,
             groupBy = p[Keys.GROUP_BY] ?: 0,
+            pendingUpdate = p[Keys.PENDING_UPDATE]?.split(',')?.mapNotNull { it.toLongOrNull() } ?: emptyList(),
+            pendingReplaced = p[Keys.PENDING_REPLACED]?.split(',')?.mapNotNull { it.toLongOrNull() } ?: emptyList(),
         )
     }
 

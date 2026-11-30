@@ -262,6 +262,48 @@ fun SyncScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
             }
 
+            if (s.pendingUpdate.isNotEmpty()) {
+                item {
+                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "${s.pendingUpdate.size} photos were updated in Google Drive",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                "For example dates fixed on your PC. Allow Pika to update the copies on this device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { vm.allowUpdates() }) { Text("Update") }
+                        }
+                    }
+                }
+            }
+
+            if (s.pendingReplaced.isNotEmpty()) {
+                item {
+                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "${s.pendingReplaced.size} old HEIC/MOV copies can be removed",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                "They were converted to JPG/MP4 in Google Drive and the new versions are already on this device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { vm.removeReplaced() }) { Text("Remove old copies") }
+                        }
+                    }
+                }
+            }
+
             if (s.driveConnected && needsReconsent) {
                 item {
                     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {

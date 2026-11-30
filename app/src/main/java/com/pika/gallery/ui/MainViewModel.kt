@@ -603,6 +603,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun isDriveOnlyFolderEnabled(name: String): Boolean =
         syncFolders.value.any { it.bucketId == bucketIdFor("DCIM/$name/") && it.enabled }
 
+    /** Lets the sync overwrite local copies of files that changed in Drive (one permission prompt for all). */
+    fun allowUpdates() {
+        val ids = settings.value.pendingUpdate.toHashSet()
+        val items = _media.value.filter { it.id in ids }
+        if (items.isEmpty()) {
+            viewModelScope.launch { prefs.update { it.remove(Keys.PENDING_UPDATE) } }
+            return
+        }
+        val after: suspend () -> String = {
+            prefs.update { it.remove(Keys.PENDING_UPDATE) }
+            syncNow()
+            "Updating ${items.size} files from Drive…"
+        }
+        if (legacy) writeLegacy(items, after)
+        else request(Pending.Write(ids, after)) { MediaStore.createWriteRequest(resolver, items.map { it.uri }) }
+    }
+
+    /** Removes old HEIC/MOV copies that were replaced by JPG/MP4 in Drive (asks once for permission). */
+    fun removeReplaced() {
+        val ids = settings.value.pendingReplaced.toHashSet()
+        val items = _media.value.filter { it.id in ids }
+        viewModelScope.launch { prefs.update { it.remove(Keys.PENDING_REPLACED) } }
+        if (items.isEmpty()) { messages.tryEmit("Nothing left to remove"); return }
+        trash(items)
+    }
+
     fun setDownloadFromDrive(on: Boolean) {
         viewModelScope.launch {
             prefs.update { it[Keys.DOWNLOAD] = on }

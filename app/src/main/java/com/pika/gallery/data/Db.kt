@@ -106,6 +106,9 @@ interface SyncDao {
     @Query("SELECT mediaId FROM uploads")
     suspend fun uploadedIds(): List<Long>
 
+    @Query("SELECT * FROM uploads")
+    suspend fun allUploads(): List<UploadEntity>
+
     @Query("SELECT driveFileId FROM uploads")
     suspend fun linkedDriveIds(): List<String>
 

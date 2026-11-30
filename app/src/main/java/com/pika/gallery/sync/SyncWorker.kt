@@ -121,7 +121,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
     }
 
-    private class Download(val file: DriveApi.DriveFile, val bucketId: Long, val path: String)
+    private class Download(val file: DriveApi.DriveFile, val bucketId: Long, val path: String, val replace: Media? = null)
 
     private suspend fun runSync(api: DriveApi, settings: Settings): Result = coroutineScope {
         val dao = app.db.sync()
@@ -189,6 +189,20 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
             }
             downQueue.sortByDescending { it.file.takenMs }
+
+            // Files that changed in Drive (e.g. dates fixed on the PC): same linked file, new size,
+            // and not edited on this device since we linked it -> refresh the local copy.
+            val links = dao.allUploads().associateBy { it.mediaId }
+            val driveById = HashMap<String, DriveApi.DriveFile>()
+            listings.values.forEach { l -> l.forEach { driveById[it.id] = it } }
+            for (m in local) {
+                if (m.bucketId !in folders) continue
+                val link = links[m.id] ?: continue
+                val df = driveById[link.driveFileId] ?: continue
+                if (df.size <= 0 || m.size <= 0 || df.size == m.size) continue
+                if (m.dateModified * 1000 > link.uploadedAt + 120_000) continue // edited here: keep local version
+                downQueue += Download(df, m.bucketId, m.relativePath, replace = m)
+            }
         }
         Log.i(TAG, "Plan: upload=${upQueue.size} download=${downQueue.size} linkedExisting=$linkedNow")
 
@@ -197,6 +211,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val downDone = AtomicInteger(0)
         val failures = AtomicInteger(0)
         val stopAll = AtomicBoolean(false)
+        val updated = AtomicInteger(0)
+        val needsPermission = ArrayList<Long>()
         val lastNameRef = java.util.concurrent.atomic.AtomicReference("")
 
         val reporter = launch {
@@ -250,8 +266,19 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
                 lastNameRef.set(d.file.name)
                 try {
-                    val newId = withAuth(api) { downloadInto(api, d.file, d.path) }
-                    dao.insertUpload(UploadEntity(newId, d.bucketId, d.file.id, d.file.size, System.currentTimeMillis()))
+                    val target = d.replace
+                    if (target != null) {
+                        withAuth(api) {
+                            applicationContext.contentResolver.openOutputStream(target.uri, "wt")!!.use { api.download(d.file.id, it) }
+                        }
+                        dao.insertUpload(UploadEntity(target.id, d.bucketId, d.file.id, d.file.size, System.currentTimeMillis()))
+                        updated.incrementAndGet()
+                    } else {
+                        val newId = withAuth(api) { downloadInto(api, d.file, d.path) }
+                        dao.insertUpload(UploadEntity(newId, d.bucketId, d.file.id, d.file.size, System.currentTimeMillis()))
+                    }
+                } catch (e: SecurityException) {
+                    d.replace?.let { synchronized(needsPermission) { needsPermission += it.id } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -265,6 +292,19 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         uploads.join()
         downloads.join()
         reporter.cancelAndJoin()
+
+        // ---------- Replacements: HEIC/MOV converted to JPG/MP4 in Drive (e.g. by Pika for Windows) ----------
+        cleanupReplaced(folders.keys, folderOf, listings)
+        if (needsPermission.isNotEmpty()) {
+            app.prefs.update { it[Keys.PENDING_UPDATE] = needsPermission.joinToString(",") }
+            Notifications.alert(
+                applicationContext, "${needsPermission.size} photos were updated in Google Drive",
+                "Open Pika → Cloud backup and tap Update to get the new versions (e.g. corrected dates).",
+            )
+        } else {
+            app.prefs.update { it.remove(Keys.PENDING_UPDATE) }
+        }
+        Log.i(TAG, "Updated ${updated.get()} changed files from Drive; ${needsPermission.size} need permission")
         Log.i(TAG, "Sync done: uploaded=${upDone.get()} downloaded=${downDone.get()} failures=${failures.get()}")
 
         val now = System.currentTimeMillis()
@@ -272,6 +312,53 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         app.prefs.update { it[Keys.LAST_SYNC] = now }
         setProgress(workDataOf(KEY_DONE to 0, KEY_TOTAL to 0, KEY_NAME to ""))
         if (failures.get() > 0 && !stopAll.get()) Result.retry() else Result.success()
+    }
+
+    /**
+     * If Drive now has "X.jpg"/"X.mp4" but no longer "X.heic"/"X.mov", and this device has both, the old local
+     * HEIC/MOV is a leftover duplicate: delete it. Files we may not delete silently are queued for one-tap removal.
+     */
+    private suspend fun cleanupReplaced(
+        buckets: Set<Long>,
+        folderOf: Map<Long, String>,
+        listings: Map<String, List<DriveApi.DriveFile>>,
+    ) {
+        val local = app.mediaRepo.loadAll().filter { it.bucketId in buckets }
+        val pending = ArrayList<Long>()
+        var removed = 0
+        val byBucket = local.groupBy { it.bucketId }
+        for ((bucketId, items) in byBucket) {
+            val driveNames = listings[folderOf[bucketId]]?.map { it.name.lowercase() }?.toHashSet() ?: continue
+            val localNames = items.map { it.name.lowercase() }.toHashSet()
+            for (m in items) {
+                val ext = m.name.substringAfterLast('.', "").lowercase()
+                val newExts = when (ext) {
+                    "heic", "heif" -> listOf("jpg", "jpeg")
+                    "mov" -> listOf("mp4")
+                    else -> continue
+                }
+                if (m.name.lowercase() in driveNames) continue // original still in Drive: not converted
+                val base = m.name.substringBeforeLast('.').lowercase()
+                val converted = newExts.any { e -> "$base.$e" in driveNames && "$base.$e" in localNames }
+                if (!converted) continue
+                try {
+                    if (applicationContext.contentResolver.delete(m.uri, null, null) > 0) removed++ else pending += m.id
+                } catch (_: SecurityException) {
+                    pending += m.id
+                } catch (_: Exception) {
+                }
+            }
+        }
+        if (removed > 0) Log.i(TAG, "Removed $removed old HEIC/MOV copies replaced by JPG/MP4")
+        if (pending.isNotEmpty()) {
+            app.prefs.update { it[Keys.PENDING_REPLACED] = pending.joinToString(",") }
+            Notifications.alert(
+                applicationContext, "Remove ${pending.size} old copies?",
+                "These HEIC/MOV files were converted to JPG/MP4 in Google Drive. Open Pika → Cloud backup to remove the old copies.",
+            )
+        } else {
+            app.prefs.update { it.remove(Keys.PENDING_REPLACED) }
+        }
     }
 
     /** Runs [block] over [items] with [PARALLEL] concurrent workers; a worker stops when block returns false. */

@@ -94,6 +94,17 @@ async function imageMeta(file, kind) {
       out.orientation = d.Orientation;
     }
   } catch (_) { /* no exif */ }
+  if (!out.date && /\.jpe?g$/i.test(file)) {
+    // Damaged EXIF that the parser rejects often still contains the date as text.
+    try {
+      const fd = await fsp.open(file, 'r');
+      const buf = Buffer.alloc(262144);
+      const { bytesRead } = await fd.read(buf, 0, buf.length, 0);
+      await fd.close();
+      const m = buf.subarray(0, bytesRead).toString('latin1').match(/(19[89]\d|20[0-3]\d):([01]\d):([0-3]\d) ([0-2]\d):([0-5]\d):([0-5]\d)/);
+      if (m) out.date = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+    } catch (_) {}
+  }
   if (!out.width && kind === 'image') {
     try {
       const md = await sharp(file).metadata();

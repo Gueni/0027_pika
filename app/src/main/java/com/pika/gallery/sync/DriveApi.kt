@@ -166,6 +166,21 @@ class DriveApi(@Volatile var token: String) {
         return out
     }
 
+    /** Folders anywhere in Drive (incl. "Computers" backups) whose name contains [query]: (id, name). */
+    fun searchFolders(query: String): List<Pair<String, String>> {
+        val safe = query.replace("\\", "\\\\").replace("'", "\\'")
+        val url = FILES.toHttpUrl().newBuilder()
+            .addQueryParameter("q", "mimeType = '$FOLDER_MIME' and trashed=false and name contains '$safe'")
+            .addQueryParameter("fields", "files(id,name)")
+            .addQueryParameter("pageSize", "100")
+            .build()
+        client.newCall(Request.Builder().url(url).auth().get().build()).execute().use { r ->
+            r.ensureOk()
+            val files = JSONObject(r.body!!.string()).optJSONArray("files") ?: return emptyList()
+            return (0 until files.length()).map { files.getJSONObject(it).let { f -> f.getString("id") to f.optString("name") } }
+        }
+    }
+
     /** Sub-folders of [parentId] ("root" = My Drive), sorted by name: (id, name). */
     fun listFolders(parentId: String): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()

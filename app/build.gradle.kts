@@ -5,13 +5,16 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Optional: build outside the workspace (avoids IDE file locks): -PpikaBuildDir=D:/DevTools/pika-build
+(findProperty("pikaBuildDir") as String?)?.let { layout.buildDirectory.set(file(it)) }
+
 android {
     namespace = "com.pika.gallery"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.pika.gallery"
-        minSdk = 30
+        minSdk = 29
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"

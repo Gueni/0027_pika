@@ -51,7 +51,7 @@ class MediaRepository(private val context: Context) {
             MediaStore.MediaColumns.BUCKET_ID,
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
             MediaStore.MediaColumns.RELATIVE_PATH,
-            MediaStore.MediaColumns.IS_FAVORITE,
+            if (android.os.Build.VERSION.SDK_INT >= 30) MediaStore.MediaColumns.IS_FAVORITE else MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DATE_EXPIRES,
         )
         val args = Bundle().apply {
@@ -70,7 +70,10 @@ class MediaRepository(private val context: Context) {
                 ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
                 "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
             )
-            if (trashed) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+            if (trashed) {
+                if (android.os.Build.VERSION.SDK_INT < 30) return emptyList()
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+            }
         }
         val out = ArrayList<Media>()
         try {
@@ -118,7 +121,7 @@ class MediaRepository(private val context: Context) {
                         bucketId = c.getLong(iBucket),
                         bucketName = c.getString(iBucketName) ?: "Internal storage",
                         relativePath = c.getString(iPath) ?: "",
-                        isFavorite = c.getInt(iFav) == 1,
+                        isFavorite = android.os.Build.VERSION.SDK_INT >= 30 && c.getInt(iFav) == 1,
                         expiresAt = if (c.isNull(iExp)) 0L else c.getLong(iExp),
                     )
                 }

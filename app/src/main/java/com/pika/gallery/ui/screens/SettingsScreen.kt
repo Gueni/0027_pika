@@ -63,10 +63,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenSync: () -> Unit
     val media by vm.media.collectAsStateWithLifecycle()
     val geo by vm.geo.collectAsStateWithLifecycle()
     val index by vm.indexState.collectAsStateWithLifecycle()
-    var canManage by remember { mutableStateOf(MediaStore.canManageMedia(ctx)) }
+    var canManage by remember { mutableStateOf((Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(ctx))) }
     var fullAccess by remember { mutableStateOf(hasFullMediaAccess(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        canManage = MediaStore.canManageMedia(ctx)
+        canManage = (Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(ctx))
         fullAccess = hasFullMediaAccess(ctx)
     }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {

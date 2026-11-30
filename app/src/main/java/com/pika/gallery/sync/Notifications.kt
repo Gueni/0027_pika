@@ -48,7 +48,7 @@ object Notifications {
             .build()
 
     fun alert(context: Context, title: String, text: String) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
         val n = NotificationCompat.Builder(context, ALERT_CHANNEL)

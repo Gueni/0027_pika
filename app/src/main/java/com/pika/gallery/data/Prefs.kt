@@ -31,6 +31,11 @@ data class Settings(
     val flatUpload: Boolean = false,
     /** Two-way: also download files that exist only in the Drive folders. */
     val downloadFromDrive: Boolean = true,
+    /** SortBy ordinal: 0 taken, 1 added, 2 name, 3 size */
+    val sortBy: Int = 0,
+    val sortDesc: Boolean = true,
+    /** GroupBy ordinal: 0 auto, 1 day, 2 month, 3 year, 4 album, 5 none */
+    val groupBy: Int = 0,
 )
 
 object Keys {
@@ -48,6 +53,9 @@ object Keys {
     val LAST_SYNC = longPreferencesKey("last_sync")
     val FLAT = booleanPreferencesKey("flat_upload")
     val DOWNLOAD = booleanPreferencesKey("download_from_drive")
+    val SORT_BY = intPreferencesKey("sort_by")
+    val SORT_DESC = booleanPreferencesKey("sort_desc")
+    val GROUP_BY = intPreferencesKey("group_by")
 }
 
 class Prefs(context: Context) {
@@ -69,6 +77,9 @@ class Prefs(context: Context) {
             lastSync = p[Keys.LAST_SYNC] ?: 0L,
             flatUpload = p[Keys.FLAT] ?: false,
             downloadFromDrive = p[Keys.DOWNLOAD] ?: true,
+            sortBy = p[Keys.SORT_BY] ?: 0,
+            sortDesc = p[Keys.SORT_DESC] ?: true,
+            groupBy = p[Keys.GROUP_BY] ?: 0,
         )
     }
 

@@ -117,6 +117,7 @@ object DetailsReader {
             r.setDataSource(context, uri)
             fun k(key: Int) = r.extractMetadata(key)
             val ll = MetaIndexer.parseIso6709(k(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+                ?: QuickTimeLocation.read(context, uri)
             return base.copy(
                 width = k(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: base.width,
                 height = k(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: base.height,

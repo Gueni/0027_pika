@@ -77,7 +77,40 @@ import com.pika.gallery.ui.theme.CaptionOnImage
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-enum class Grouping { DAY, MONTH, NONE }
+enum class Grouping { DAY, MONTH, YEAR, ALBUM, NONE }
+
+/** User-selectable sort keys (stored as ordinal in settings). */
+enum class SortBy(val label: String) { TAKEN("Date taken"), ADDED("Date added"), NAME("Name"), SIZE("File size") }
+
+/** User-selectable grouping (stored as ordinal in settings). AUTO = day or month depending on zoom. */
+enum class GroupBy(val label: String) { AUTO("Auto"), DAY("Day"), MONTH("Month"), YEAR("Year"), ALBUM("Album"), NONE("None") }
+
+fun sortMedia(items: List<Media>, sortBy: SortBy, desc: Boolean, groupBy: GroupBy): List<Media> {
+    val cmp: Comparator<Media> = when (sortBy) {
+        SortBy.TAKEN -> compareBy { it.dateTaken }
+        SortBy.ADDED -> compareBy { it.dateModified }
+        SortBy.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        SortBy.SIZE -> compareBy { it.size }
+    }
+    var sorted = items.sortedWith(if (desc) cmp.reversed() else cmp)
+    if (groupBy == GroupBy.ALBUM) sorted = sorted.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.bucketName }) // stable
+    return sorted
+}
+
+/** Which grid grouping to use: date groupings only make sense when sorting by a date. */
+fun gridGrouping(sortBy: SortBy, groupBy: GroupBy, columns: Int): Grouping = when {
+    groupBy == GroupBy.ALBUM -> Grouping.ALBUM
+    groupBy == GroupBy.NONE || sortBy == SortBy.NAME || sortBy == SortBy.SIZE -> Grouping.NONE
+    groupBy == GroupBy.DAY -> Grouping.DAY
+    groupBy == GroupBy.MONTH -> Grouping.MONTH
+    groupBy == GroupBy.YEAR -> Grouping.YEAR
+    else -> if (columns >= 5) Grouping.MONTH else Grouping.DAY
+}
+
+private val BY_TAKEN: (Media) -> Long = { it.dateTaken }
+private val BY_ADDED: (Media) -> Long = { it.dateModified * 1000 }
+
+fun dateOfFor(sortBy: SortBy): (Media) -> Long = if (sortBy == SortBy.ADDED) BY_ADDED else BY_TAKEN
 
 private sealed interface Entry {
     val key: Any
@@ -88,21 +121,32 @@ private sealed interface Entry {
     }
 }
 
-private fun buildEntries(items: List<Media>, grouping: Grouping): List<Entry> {
+private fun buildEntries(items: List<Media>, grouping: Grouping, dateOf: (Media) -> Long): List<Entry> {
     if (grouping == Grouping.NONE) return items.mapIndexed { i, m -> Entry.Cell(m, i) }
     val out = ArrayList<Entry>(items.size + items.size / 8)
     var currentKey: String? = null
     var headerIdx = -1
     var ids = ArrayList<Long>()
     items.forEachIndexed { i, m ->
-        val d = Fmt.localDate(m.dateTaken)
-        val key = if (grouping == Grouping.DAY) d.toString() else "${d.year}-${d.monthValue}"
+        val t = dateOf(m)
+        val d = Fmt.localDate(t)
+        val key = when (grouping) {
+            Grouping.DAY -> d.toString()
+            Grouping.MONTH -> "${d.year}-${d.monthValue}"
+            Grouping.YEAR -> "${d.year}"
+            else -> "a_${m.bucketName}"
+        }
         if (key != currentKey) {
             if (headerIdx >= 0) out[headerIdx] = (out[headerIdx] as Entry.Header).copy(ids = ids)
             ids = ArrayList()
             currentKey = key
-            val title = if (grouping == Grouping.DAY) Fmt.dayLabel(m.dateTaken) else Fmt.monthLabel(m.dateTaken)
-            out += Entry.Header("h_$key", title, emptyList())
+            val title = when (grouping) {
+                Grouping.DAY -> Fmt.dayLabel(t)
+                Grouping.MONTH -> Fmt.monthLabel(t)
+                Grouping.YEAR -> d.year.toString()
+                else -> m.bucketName
+            }
+            out += Entry.Header("h_${key}_${out.size}", title, emptyList())
             headerIdx = out.lastIndex
         }
         ids += m.id
@@ -155,9 +199,10 @@ fun MediaGrid(
     contentPadding: PaddingValues = PaddingValues(),
     state: LazyGridState = rememberLazyGridState(),
     selectOnTap: Boolean = false,
+    dateOf: (Media) -> Long = { it.dateTaken },
     topContent: (LazyGridScope.() -> Unit)? = null,
 ) {
-    val entries = remember(items, grouping) { buildEntries(items, grouping) }
+    val entries = remember(items, grouping, dateOf) { buildEntries(items, grouping, dateOf) }
     val selecting = selection.isNotEmpty()
     val pinch = if (onColumnsChange != null) rememberPinch(columns, onColumnsChange) else Modifier
     val headerOffset = if (topContent != null) 1 else 0
@@ -216,9 +261,9 @@ fun MediaGrid(
                 label = { idx ->
                     val e = entries.getOrNull(idx - headerOffset)
                     when (e) {
-                        is Entry.Cell -> Fmt.monthShort(e.media.dateTaken)
+                        is Entry.Cell -> Fmt.monthShort(dateOf(e.media))
                         is Entry.Header -> entries.getOrNull(idx - headerOffset + 1)
-                            ?.let { (it as? Entry.Cell)?.media?.dateTaken }?.let { Fmt.monthShort(it) }
+                            ?.let { (it as? Entry.Cell)?.media }?.let { Fmt.monthShort(dateOf(it)) }
                         null -> null
                     }
                 },

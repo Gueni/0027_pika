@@ -57,6 +57,12 @@ import com.pika.gallery.data.Memory
 import com.pika.gallery.ui.MainViewModel
 import com.pika.gallery.ui.components.EmptyState
 import com.pika.gallery.ui.components.MediaGrid
+import com.pika.gallery.ui.components.SortMenuButton
+import com.pika.gallery.ui.components.SortBy
+import com.pika.gallery.ui.components.GroupBy
+import com.pika.gallery.ui.components.sortMedia
+import com.pika.gallery.ui.components.gridGrouping
+import com.pika.gallery.ui.components.dateOfFor
 import com.pika.gallery.ui.components.MediaThumb
 import com.pika.gallery.ui.components.SelectionTopBar
 import com.pika.gallery.ui.components.StandardSelectionActions
@@ -74,6 +80,9 @@ fun PhotosScreen(
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val memories by vm.memories.collectAsStateWithLifecycle()
+    val sortBy = SortBy.entries.getOrElse(settings.sortBy) { SortBy.TAKEN }
+    val groupBy = GroupBy.entries.getOrElse(settings.groupBy) { GroupBy.AUTO }
+    val sorted = remember(media, sortBy, settings.sortDesc, groupBy) { sortMedia(media, sortBy, settings.sortDesc, groupBy) }
     var selection by remember { mutableStateOf(emptySet<Long>()) }
     LaunchedEffect(selection.isNotEmpty()) { vm.selectionMode = selection.isNotEmpty() }
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
@@ -108,6 +117,7 @@ fun PhotosScreen(
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        SortMenuButton(vm)
                         IconButton(onClick = onOpenSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                     },
                     scrollBehavior = scroll,
@@ -123,12 +133,14 @@ fun PhotosScreen(
                 Modifier.padding(padding),
             )
             else -> MediaGrid(
-                items = media,
+                items = sorted,
+                grouping = gridGrouping(sortBy, groupBy, settings.gridColumns),
+                dateOf = dateOfFor(sortBy),
                 columns = settings.gridColumns,
                 onColumnsChange = { vm.setGridColumns(it) },
                 selection = selection,
                 onSelectionChange = { selection = it },
-                onOpen = { i -> onOpenViewer(media, i) },
+                onOpen = { i -> onOpenViewer(sorted, i) },
                 contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 120.dp),
                 topContent = if (memories.isNotEmpty()) {
                     {

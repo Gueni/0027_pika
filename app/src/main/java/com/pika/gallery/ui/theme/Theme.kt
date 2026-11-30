@@ -109,9 +109,10 @@ fun isAppInDarkTheme(settings: Settings): Boolean = when (settings.themeMode) {
 fun PikaTheme(settings: Settings, content: @Composable () -> Unit) {
     val dark = isAppInDarkTheme(settings)
     val ctx = LocalContext.current
+    val dynamic = settings.dynamicColor && android.os.Build.VERSION.SDK_INT >= 31
     var scheme = when {
-        settings.dynamicColor && dark -> dynamicDarkColorScheme(ctx)
-        settings.dynamicColor -> dynamicLightColorScheme(ctx)
+        dynamic && dark -> dynamicDarkColorScheme(ctx)
+        dynamic -> dynamicLightColorScheme(ctx)
         dark -> Dark
         else -> Light
     }

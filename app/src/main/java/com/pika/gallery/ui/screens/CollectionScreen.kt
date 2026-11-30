@@ -40,6 +40,12 @@ import com.pika.gallery.ui.components.BackTopBar
 import com.pika.gallery.ui.components.EmptyState
 import com.pika.gallery.ui.components.Grouping
 import com.pika.gallery.ui.components.MediaGrid
+import com.pika.gallery.ui.components.SortMenuButton
+import com.pika.gallery.ui.components.SortBy
+import com.pika.gallery.ui.components.GroupBy
+import com.pika.gallery.ui.components.sortMedia
+import com.pika.gallery.ui.components.gridGrouping
+import com.pika.gallery.ui.components.dateOfFor
 import com.pika.gallery.ui.components.SelectionTopBar
 import com.pika.gallery.ui.components.StandardSelectionActions
 
@@ -56,6 +62,13 @@ fun CollectionScreen(
     var selection by remember { mutableStateOf(emptySet<Long>()) }
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
     val videos = items.count { it.isVideo }
+    // "Recently added" passes Grouping.NONE and keeps its own order; everything else follows the user's sort.
+    val sortable = grouping != Grouping.NONE
+    val sortBy = SortBy.entries.getOrElse(settings.sortBy) { SortBy.TAKEN }
+    val groupBy = GroupBy.entries.getOrElse(settings.groupBy) { GroupBy.AUTO }
+    val shown = remember(items, sortable, sortBy, settings.sortDesc, groupBy) {
+        if (sortable) sortMedia(items, sortBy, settings.sortDesc, groupBy) else items
+    }
     Scaffold(topBar = {
         if (selection.isNotEmpty()) {
             SelectionTopBar(selection.size, onClose = { selection = emptySet() }) {
@@ -69,21 +82,21 @@ fun CollectionScreen(
                     if (videos > 0) "$videos videos" else null,
                 ).joinToString(" · "),
                 onBack,
-            )
+            ) { if (sortable) SortMenuButton(vm) }
         }
     }) { padding ->
         if (items.isEmpty()) {
             EmptyState(Icons.Rounded.PhotoLibrary, "Nothing here", "No items in $title yet.", Modifier.padding(padding))
         } else {
             MediaGrid(
-                items = items,
+                items = shown,
                 columns = settings.gridColumns,
                 onColumnsChange = { vm.setGridColumns(it) },
-                grouping = if (grouping == Grouping.NONE) Grouping.NONE
-                else if (settings.gridColumns >= 5) Grouping.MONTH else Grouping.DAY,
+                grouping = if (sortable) gridGrouping(sortBy, groupBy, settings.gridColumns) else Grouping.NONE,
+                dateOf = dateOfFor(sortBy),
                 selection = selection,
                 onSelectionChange = { selection = it },
-                onOpen = { onOpenViewer(items, it) },
+                onOpen = { onOpenViewer(shown, it) },
                 contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp),
             )
         }

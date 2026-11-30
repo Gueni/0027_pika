@@ -102,6 +102,17 @@ fun SyncScreen(vm: MainViewModel, onBack: () -> Unit) {
     var showHelp by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var choosingFolder by remember { mutableStateOf(false) }
+    var driveAlbums by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    LaunchedEffect(s.driveConnected, s.driveRootId) {
+        driveAlbums = null
+        if (s.driveConnected && s.driveRootId != null) {
+            driveAlbums = try {
+                vm.driveAlbumFolders()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
     var needsReconsent by remember { mutableStateOf(false) }
     var authTick by remember { mutableStateOf(0) }
     LaunchedEffect(s.driveConnected, authTick) {
@@ -387,6 +398,53 @@ fun SyncScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
             }
 
+            // Drive folders that don't exist on this device yet (e.g. a new tablet)
+            if (s.driveConnected && s.driveRootId != null && !s.flatUpload) {
+                val localNames = albums.map { it.name.lowercase() }.toSet()
+                val cloudOnly = driveAlbums?.filter { it.second.lowercase() !in localNames }.orEmpty()
+                item {
+                    Text(
+                        "Folders in Drive", style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 6.dp, top = 10.dp),
+                    )
+                    Text(
+                        when {
+                            driveAlbums == null -> "Loading folders from ${s.rootFolderName}…"
+                            cloudOnly.isEmpty() -> "Every folder in ${s.rootFolderName} is already on this device."
+                            else -> "Not on this device yet — switch on to download them here (into DCIM)."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                    )
+                }
+                items(cloudOnly, key = { "drive_" + it.first }) { (driveId, name) ->
+                    val on = folders.any { it.name == name && it.enabled && it.driveFolderId == driveId } ||
+                        vm.isDriveOnlyFolderEnabled(name)
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { vm.setDriveOnlyFolderSync(driveId, name, !on) }.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.CloudDownload, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (on) "Downloading to DCIM/$name" else "Only in Drive",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = on, onCheckedChange = { vm.setDriveOnlyFolderSync(driveId, name, it) })
+                        }
+                    }
+                }
+            }
+
             // Setup help
             item {
                 Card2 {
@@ -446,11 +504,15 @@ private fun DriveFolderPicker(vm: MainViewModel, onDismiss: () -> Unit, onPick: 
     var folders by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
     val current = stack.last()
-    LaunchedEffect(current.first) {
+    var search by remember { mutableStateOf("") }
+    LaunchedEffect(current.first, search) {
         folders = null
         err = null
         try {
-            folders = vm.driveFolders(current.first)
+            if (search.isNotBlank()) kotlinx.coroutines.delay(350)
+            folders = if (search.isBlank()) vm.driveFolders(current.first) else vm.driveSearchFolders(search.trim())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             err = e.message ?: "Couldn't load folders"
         }
@@ -468,11 +530,20 @@ private fun DriveFolderPicker(vm: MainViewModel, onDismiss: () -> Unit, onPick: 
             }
         },
         text = {
-            Box(Modifier.heightIn(min = 120.dp, max = 380.dp)) {
+          Column {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                singleLine = true,
+                placeholder = { Text("Search all folders (incl. Computers)") },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
+            Box(Modifier.heightIn(min = 120.dp, max = 340.dp)) {
+                val list = folders
                 when {
                     err != null -> Text(err!!, color = MaterialTheme.colorScheme.error)
-                    folders == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    folders!!.isEmpty() -> Text("No sub-folders here.")
+                    list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    list.isEmpty() -> Text(if (search.isBlank()) "No sub-folders here." else "No folders match.")
                     else -> LazyColumn {
                         if (stack.size > 1) item {
                             ListItem(
@@ -482,17 +553,18 @@ private fun DriveFolderPicker(vm: MainViewModel, onDismiss: () -> Unit, onPick: 
                                 modifier = Modifier.clickable { stack = stack.dropLast(1) },
                             )
                         }
-                        items(folders!!) { (id, name) ->
+                        items(list) { (id, name) ->
                             ListItem(
                                 headlineContent = { Text(name) },
                                 leadingContent = { Icon(Icons.Rounded.Folder, null) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                modifier = Modifier.clickable { stack = stack + (id to name) },
+                                modifier = Modifier.clickable { search = ""; stack = stack + (id to name) },
                             )
                         }
                     }
                 }
             }
+          }
         },
         confirmButton = {
             TextButton(

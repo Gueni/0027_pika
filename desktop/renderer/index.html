@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Pika</title>
+  <link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="brand"><span class="logo"></span><span class="brand-name">Pika</span></div>
+      <nav id="nav"></nav>
+      <div class="side-bottom">
+        <div id="libStatus" class="lib-status"></div>
+        <button class="nav-btn" data-view="settings" id="settingsBtn"></button>
+      </div>
+    </aside>
+    <main id="main">
+      <header id="topbar">
+        <div class="titles">
+          <h1 id="viewTitle">Photos</h1>
+          <span id="viewSub"></span>
+        </div>
+        <div class="spacer"></div>
+        <div id="topActions"></div>
+        <div class="zoom-wrap" id="zoomWrap" title="Thumbnail size (Ctrl + mouse wheel)">
+          <span class="ico-sm" data-icon="grid"></span>
+          <input id="zoom" type="range" min="3" max="12" step="1">
+        </div>
+      </header>
+      <div id="selectionBar" class="selection-bar hidden"></div>
+      <section id="view"></section>
+    </main>
+  </div>
+
+  <div id="viewer" class="overlay hidden"></div>
+  <div id="editor" class="overlay hidden"></div>
+  <div id="modal" class="modal hidden"></div>
+  <div id="toast" class="toast"></div>
+
+  <script src="../node_modules/leaflet/dist/leaflet.js"></script>
+  <script src="../node_modules/leaflet.markercluster/dist/leaflet.markercluster-global.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

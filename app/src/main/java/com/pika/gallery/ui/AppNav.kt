@@ -213,6 +213,20 @@ private fun AppNav(vm: MainViewModel) {
             }
         }
 
+        vm.confirmDeleteLegacy?.let { items ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { vm.confirmDeleteLegacy = null },
+                title = { Text("Delete permanently?") },
+                text = { Text("Android 10 has no trash bin. ${items.size} item${if (items.size == 1) "" else "s"} will be deleted for good.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { vm.deleteLegacy(items) }) { Text("Delete") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { vm.confirmDeleteLegacy = null }) { Text("Cancel") }
+                },
+            )
+        }
+
         AnimatedVisibility(
             visible = showBar,
             modifier = Modifier.align(Alignment.BottomCenter),

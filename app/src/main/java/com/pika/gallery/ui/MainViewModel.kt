@@ -295,8 +295,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val resolver get() = getApplication<Application>().contentResolver
 
+    // ----- Android 10 (API 29) has no trash/favorite/bulk-write requests: per-file consent instead -----
+
+    private val legacy get() = android.os.Build.VERSION.SDK_INT < 30
+
+    /** Items waiting for the "delete permanently?" confirmation on Android 10. */
+    var confirmDeleteLegacy by mutableStateOf<List<Media>?>(null)
+    private var legacyConsent: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    /** Makes sure we may write [uri]; on Android 10 shows the system consent for files owned by other apps. */
+    private suspend fun consentLegacy(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            resolver.openFileDescriptor(uri, "rw")?.close()
+            true
+        } catch (e: android.app.RecoverableSecurityException) {
+            val d = kotlinx.coroutines.CompletableDeferred<Boolean>()
+            legacyConsent = d
+            intentRequests.emit(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
+            d.await()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun writeLegacy(items: List<Media>, action: suspend () -> String) {
+        viewModelScope.launch {
+            for (m in items) {
+                if (!consentLegacy(m.uri)) {
+                    messages.tryEmit("Permission denied")
+                    return@launch
+                }
+            }
+            messages.tryEmit(action())
+            refresh()
+        }
+    }
+
+    fun deleteLegacy(items: List<Media>) {
+        confirmDeleteLegacy = null
+        viewModelScope.launch {
+            val deleted = HashSet<Long>()
+            for (m in items) {
+                if (!consentLegacy(m.uri)) continue
+                val n = withContext(Dispatchers.IO) { runCatching { resolver.delete(m.uri, null, null) }.getOrDefault(0) }
+                if (n > 0) deleted += m.id
+            }
+            viewerItems.removeAll { it.id in deleted }
+            _media.update { l -> l.filterNot { it.id in deleted } }
+            messages.tryEmit("Deleted ${deleted.size} permanently")
+            refresh()
+        }
+    }
+
     fun trash(items: List<Media>) {
         if (items.isEmpty()) return
+        if (legacy) { confirmDeleteLegacy = items; return }
         request(Pending.Trash(items.map { it.id }.toSet())) {
             MediaStore.createTrashRequest(resolver, items.map { it.uri }, true)
         }
@@ -304,6 +357,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun restore(items: List<Media>) {
         if (items.isEmpty()) return
+        if (legacy) { messages.tryEmit("Trash needs Android 11 or newer"); return }
         request(Pending.Restore(items.map { it.id }.toSet())) {
             MediaStore.createTrashRequest(resolver, items.map { it.uri }, false)
         }
@@ -311,6 +365,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteForever(items: List<Media>) {
         if (items.isEmpty()) return
+        if (legacy) { confirmDeleteLegacy = items; return }
         request(Pending.Delete(items.map { it.id }.toSet())) {
             MediaStore.createDeleteRequest(resolver, items.map { it.uri })
         }
@@ -318,12 +373,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFavorite(items: List<Media>, value: Boolean) {
         if (items.isEmpty()) return
+        if (legacy) { messages.tryEmit("Favorites need Android 11 or newer"); return }
         request(Pending.Favorite(items.map { it.id }.toSet(), value)) {
             MediaStore.createFavoriteRequest(resolver, items.map { it.uri }, value)
         }
     }
 
     fun onIntentResult(ok: Boolean) {
+        legacyConsent?.let { d ->
+            legacyConsent = null
+            d.complete(ok)
+            return
+        }
         val p = pending ?: return
         pending = null
         if (!ok) return
@@ -367,6 +428,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun moveTo(items: List<Media>, relPath: String) {
         val list = items.filter { it.id > 0 }
         if (list.isEmpty()) return
+        if (legacy) { writeLegacy(list) { MediaOps.move(app, list, relPath).message("Moved") }; return }
         request(Pending.Write(list.map { it.id }.toSet()) {
             MediaOps.move(app, list, relPath).message("Moved")
         }) { MediaStore.createWriteRequest(resolver, list.map { it.uri }) }
@@ -381,13 +443,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun rename(item: Media, newName: String) {
+        if (legacy) {
+            writeLegacy(listOf(item)) { if (MediaOps.rename(app, item, newName)) "Renamed" else "Couldn't rename" }
+            return
+        }
         request(Pending.Write(setOf(item.id)) {
             if (MediaOps.rename(app, item, newName)) "Renamed" else "Couldn't rename"
         }) { MediaStore.createWriteRequest(resolver, listOf(item.uri)) }
     }
 
     fun saveEdited(item: Media, bitmap: android.graphics.Bitmap, overwrite: Boolean) {
-        if (overwrite) {
+        if (overwrite && legacy) {
+            writeLegacy(listOf(item)) { if (MediaOps.saveEdited(app, item, bitmap, true)) "Saved" else "Couldn't save" }
+        } else if (overwrite) {
             request(Pending.Write(setOf(item.id)) {
                 if (MediaOps.saveEdited(app, item, bitmap, true)) "Saved" else "Couldn't save"
             }) { MediaStore.createWriteRequest(resolver, listOf(item.uri)) }
@@ -408,6 +476,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Settings ----------
 
     fun setGridColumns(n: Int) = viewModelScope.launch { prefs.update { it[Keys.GRID] = n.coerceIn(2, 7) } }
+    fun setSort(sortBy: Int? = null, desc: Boolean? = null, groupBy: Int? = null) = viewModelScope.launch {
+        prefs.update {
+            sortBy?.let { v -> it[Keys.SORT_BY] = v }
+            desc?.let { v -> it[Keys.SORT_DESC] = v }
+            groupBy?.let { v -> it[Keys.GROUP_BY] = v }
+        }
+    }
     fun setTheme(mode: Int) = viewModelScope.launch { prefs.update { it[Keys.THEME] = mode } }
     fun setDynamic(on: Boolean) = viewModelScope.launch { prefs.update { it[Keys.DYNAMIC] = on } }
     fun setAmoled(on: Boolean) = viewModelScope.launch { prefs.update { it[Keys.AMOLED] = on } }
@@ -486,16 +561,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         DriveApi(token).listFolders(parentId)
     }
 
+    suspend fun driveSearchFolders(query: String): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val token = com.pika.gallery.sync.DriveAuth.silentToken(app) ?: throw IllegalStateException("Reconnect Google Drive first")
+        DriveApi(token).searchFolders(query)
+    }
+
     fun setDriveRoot(id: String, name: String) {
         viewModelScope.launch {
+            if (id == settings.value.driveRootId) return@launch
             prefs.update {
                 it[Keys.DRIVE_ROOT] = id
                 it[Keys.ROOT_NAME] = name
             }
             db.sync().resetDriveFolders()
+            // Old links point at files in the previous Drive folder: re-match everything against the new one.
+            db.sync().clearUploads()
+            syncNow()
             messages.tryEmit("Backing up into \"$name\"")
         }
     }
+
+    /** Android's bucket_id for a folder: hash of the lower-cased absolute directory path. */
+    private fun bucketIdFor(relPath: String): Long =
+        ("/storage/emulated/0/" + relPath.trim('/')).lowercase(java.util.Locale.ROOT).hashCode().toLong()
+
+    /** Album folders inside the chosen Drive folder: (driveId, name). */
+    suspend fun driveAlbumFolders(): List<Pair<String, String>> {
+        val root = settings.value.driveRootId ?: return emptyList()
+        return driveFolders(root)
+    }
+
+    /** Sync a Drive folder that doesn't exist on this device yet: it is downloaded into DCIM/<name>/. */
+    fun setDriveOnlyFolderSync(driveId: String, name: String, enabled: Boolean) {
+        viewModelScope.launch {
+            db.sync().upsertFolder(SyncFolderEntity(bucketIdFor("DCIM/$name/"), name, enabled, driveId, 0L))
+            reschedule()
+            if (enabled && settings.value.driveConnected) syncNow()
+        }
+    }
+
+    fun isDriveOnlyFolderEnabled(name: String): Boolean =
+        syncFolders.value.any { it.bucketId == bucketIdFor("DCIM/$name/") && it.enabled }
 
     fun setDownloadFromDrive(on: Boolean) {
         viewModelScope.launch {

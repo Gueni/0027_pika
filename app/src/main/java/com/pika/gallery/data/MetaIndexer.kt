@@ -63,7 +63,12 @@ class MetaIndexer(
         val ids = items.mapTo(HashSet()) { it.id }
         stamps.keys.filter { it !in ids }.chunked(500).forEach { dao.delete(it) }
 
-        val todo = items.filter { stamps[it.id] != it.dateModified }
+        // One-time re-scan when the reader improves (v2: iPhone .MOV locations).
+        val prefs = context.getSharedPreferences("indexer", Context.MODE_PRIVATE)
+        val recheck: Set<Long> = if (prefs.getInt("version", 1) < INDEX_VERSION) {
+            dao.idsWithoutLocation().toHashSet().also { prefs.edit().putInt("version", INDEX_VERSION).apply() }
+        } else emptySet()
+        val todo = items.filter { stamps[it.id] != it.dateModified || (it.isVideo && it.id in recheck) }
         if (todo.isNotEmpty()) {
             _state.value = IndexState(true, 0, todo.size)
             val buf = ArrayList<MetaEntity>(64)
@@ -95,9 +100,12 @@ class MetaIndexer(
                 try {
                     r.setDataSource(context, original)
                     latLng = parseIso6709(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+                    make = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_AUTHOR)?.ifBlank { null }
                 } finally {
                     r.release()
                 }
+                // iPhone .MOV: location lives in QuickTime metadata Android doesn't parse.
+                if (latLng == null) latLng = QuickTimeLocation.read(context, original)
             } else {
                 val pfd = context.contentResolver.openFileDescriptor(original, "r")
                 if (pfd != null) {
@@ -152,6 +160,8 @@ class MetaIndexer(
     }
 
     companion object {
+        private const val INDEX_VERSION = 2
+
         fun placeKey(lat: Double, lng: Double): String =
             String.format(Locale.US, "%.2f,%.2f", lat, lng)
 

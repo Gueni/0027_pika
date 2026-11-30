@@ -64,6 +64,9 @@ interface MetaDao {
     @Query("DELETE FROM meta")
     suspend fun clear()
 
+    @Query("SELECT mediaId FROM meta WHERE lat IS NULL")
+    suspend fun idsWithoutLocation(): List<Long>
+
     @Query("SELECT DISTINCT placeKey FROM meta WHERE placeKey IS NOT NULL AND placeKey NOT IN (SELECT `key` FROM places)")
     suspend fun unresolvedPlaceKeys(): List<String>
 }

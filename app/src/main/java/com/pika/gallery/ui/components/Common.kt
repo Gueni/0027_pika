@@ -23,6 +23,10 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -154,6 +158,58 @@ fun RowScope.StandardSelectionActions(
             },
         )
     }
+}
+
+/** Top-bar button with Sort by / Order / Group by options (saved in settings). */
+@Composable
+fun SortMenuButton(vm: MainViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val sortBy = SortBy.entries.getOrElse(s.sortBy) { SortBy.TAKEN }
+    val groupBy = GroupBy.entries.getOrElse(s.groupBy) { GroupBy.AUTO }
+    val dateSort = sortBy == SortBy.TAKEN || sortBy == SortBy.ADDED
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort & group") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MenuHeader("Sort by")
+            SortBy.entries.forEach { o ->
+                CheckItem(o.label, o == sortBy) { vm.setSort(sortBy = o.ordinal) }
+            }
+            HorizontalDivider()
+            MenuHeader("Order")
+            val (descLabel, ascLabel) = when (sortBy) {
+                SortBy.NAME -> "Z → A" to "A → Z"
+                SortBy.SIZE -> "Largest first" to "Smallest first"
+                else -> "Newest first" to "Oldest first"
+            }
+            CheckItem(descLabel, s.sortDesc) { vm.setSort(desc = true) }
+            CheckItem(ascLabel, !s.sortDesc) { vm.setSort(desc = false) }
+            HorizontalDivider()
+            MenuHeader("Group by")
+            GroupBy.entries.forEach { o ->
+                val enabled = dateSort || o == GroupBy.ALBUM || o == GroupBy.NONE
+                CheckItem(o.label, o == groupBy, enabled) { vm.setSort(groupBy = o.ordinal) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuHeader(text: String) {
+    Text(
+        text.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun CheckItem(label: String, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        enabled = enabled,
+        onClick = onClick,
+        trailingIcon = { if (checked) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary) },
+    )
 }
 
 @Composable

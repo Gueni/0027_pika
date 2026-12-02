@@ -150,6 +150,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         // ---------- Plan uploads (dedupe against Drive) ----------
         val local = app.mediaRepo.loadAll()
+        // Forget links to files that are no longer on this device: the Drive copy is then downloaded again,
+        // so the device always mirrors Drive (delete in Drive / on the PC to remove a photo everywhere).
+        run {
+            val localIds = local.mapTo(HashSet()) { it.id }
+            val stale = dao.allUploads().map { it.mediaId }.filter { it !in localIds }
+            stale.chunked(500).forEach { dao.deleteUploads(it) }
+            if (stale.isNotEmpty()) Log.i(TAG, "Forgot ${stale.size} links to files no longer on this device")
+        }
         val linkedMedia = dao.uploadedIds().toHashSet()
         val upQueue = ArrayList<Media>()
         var linkedNow = 0

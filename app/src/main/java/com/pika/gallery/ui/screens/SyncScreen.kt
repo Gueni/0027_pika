@@ -399,7 +399,7 @@ fun SyncScreen(vm: MainViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(start = 6.dp, top = 6.dp),
                 )
                 Text(
-                    "New photos and videos in these albums are uploaded automatically. Deleting on the phone never deletes from Drive.",
+                    "New photos and videos are uploaded, and everything in the Drive folders is kept on this device. To remove a photo everywhere, delete it in Drive (e.g. on your PC).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 6.dp, top = 2.dp),
                 )

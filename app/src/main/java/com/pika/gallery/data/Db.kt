@@ -109,6 +109,9 @@ interface SyncDao {
     @Query("SELECT * FROM uploads")
     suspend fun allUploads(): List<UploadEntity>
 
+    @Query("DELETE FROM uploads WHERE mediaId IN (:ids)")
+    suspend fun deleteUploads(ids: List<Long>)
+
     @Query("SELECT driveFileId FROM uploads")
     suspend fun linkedDriveIds(): List<String>
 

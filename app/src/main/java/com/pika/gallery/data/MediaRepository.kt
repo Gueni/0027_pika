@@ -101,9 +101,14 @@ class MediaRepository(private val context: Context) {
                     else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                     val modified = c.getLong(iMod)
                     var taken = if (c.isNull(iTaken)) 0L else c.getLong(iTaken)
-                    if (taken <= 0L) {
+                    val takenKnown = taken > 0L
+                    if (!takenKnown) {
+                        // Android often drops EXIF dates without a timezone (e.g. freshly downloaded files).
+                        // Fall back to a date in the file name, then to the file time; the metadata
+                        // indexer later replaces this with the date read from the file itself.
                         val added = c.getLong(iAdded)
-                        taken = (if (modified > 0) modified else added) * 1000L
+                        taken = dateFromName(c.getString(iName) ?: "")
+                            ?: ((if (modified > 0) modified else added) * 1000L)
                     }
                     val mime = c.getString(iMime) ?: if (isVideo) "video/*" else "image/*"
                     out += Media(
@@ -123,6 +128,7 @@ class MediaRepository(private val context: Context) {
                         relativePath = c.getString(iPath) ?: "",
                         isFavorite = android.os.Build.VERSION.SDK_INT >= 30 && c.getInt(iFav) == 1,
                         expiresAt = if (c.isNull(iExp)) 0L else c.getLong(iExp),
+                        takenKnown = takenKnown,
                     )
                 }
             }
@@ -132,4 +138,23 @@ class MediaRepository(private val context: Context) {
         out.sortByDescending { it.dateTaken }
         return out
     }
+}
+
+private val NAME_DATE_TIME = Regex("""(19|20)(\d{2})(\d{2})(\d{2})[_\-T ]?(\d{2})(\d{2})(\d{2})""")
+private val NAME_DATE = Regex("""(19|20)(\d{2})(\d{2})(\d{2})""")
+
+/** Date in names like 20261115_110529.jpg, IMG-20261121-WA0004.jpg, RDT_20260911_155749….gif (local time). */
+fun dateFromName(name: String): Long? {
+    fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int, s: Int): Long? = try {
+        java.time.LocalDateTime.of(y, mo, d, h, mi, s).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } catch (_: Exception) { null }
+    NAME_DATE_TIME.find(name)?.let { m ->
+        val g = m.groupValues
+        at((g[1] + g[2]).toInt(), g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].toInt(), g[7].toInt())?.let { return it }
+    }
+    NAME_DATE.find(name)?.let { m ->
+        val g = m.groupValues
+        return at((g[1] + g[2]).toInt(), g[3].toInt(), g[4].toInt(), 12, 0, 0)
+    }
+    return null
 }

@@ -5,10 +5,47 @@ const fsp = fs.promises;
 const { pathToFileURL } = require('url');
 const piexif = require('piexifjs');
 const { Library } = require('./lib/library');
+const crypto = require('crypto');
+
+// ---------------- PIN lock ----------------
+const lock = { unlocked: false, hiddenAt: 0, file: null, fails: 0, until: 0 };
+const RELOCK_MS = 60000; // minimized longer than this → ask again
+function lockData() { try { return JSON.parse(fs.readFileSync(lock.file, 'utf8')); } catch { return null; } }
+function pinHash(pin, salt) { return crypto.scryptSync(String(pin), salt, 32).toString('hex'); }
+function relock() { if (lock.unlocked && lockData()) { lock.unlocked = false; send('lock:locked'); } }
+// Library/file access only once the PIN was entered.
+const rawHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (ch, fn) => rawHandle(ch, (...a) => {
+  if (!lock.unlocked && !ch.startsWith('lock:') && ch !== 'app:theme') throw new Error('locked');
+  return fn(...a);
+});
+ipcMain.handle('lock:info', () => ({ hasPin: !!lockData(), unlocked: lock.unlocked, wait: Math.max(0, Math.ceil((lock.until - Date.now()) / 1000)) }));
+ipcMain.handle('lock:set', (_, pin) => {
+  if (!/^\d{4}$/.test(pin)) return false;
+  if (lockData() && !lock.unlocked) return false;
+  const salt = crypto.randomBytes(16).toString('hex');
+  fs.mkdirSync(path.dirname(lock.file), { recursive: true });
+  fs.writeFileSync(lock.file, JSON.stringify({ salt, hash: pinHash(pin, salt) }));
+  lock.unlocked = true;
+  return true;
+});
+ipcMain.handle('lock:check', (_, pin) => {
+  const d = lockData();
+  if (!d) { lock.unlocked = true; return { ok: true }; }
+  const wait = Math.ceil((lock.until - Date.now()) / 1000);
+  if (wait > 0) return { ok: false, wait };
+  const ok = crypto.timingSafeEqual(Buffer.from(pinHash(pin, d.salt), 'hex'), Buffer.from(d.hash, 'hex'));
+  if (ok) { lock.unlocked = true; lock.fails = 0; return { ok: true }; }
+  if (++lock.fails >= 5) { lock.fails = 0; lock.until = Date.now() + 30000; return { ok: false, wait: 30 }; }
+  return { ok: false, left: 5 - lock.fails };
+});
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'pika', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } },
 ]);
+
+// Debug aid: PIKA_USERDATA=<dir> runs with a separate profile (tests).
+if (process.env.PIKA_USERDATA) app.setPath('userData', process.env.PIKA_USERDATA);
 
 let win;
 let lib;
@@ -40,6 +77,8 @@ async function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   win.removeMenu();
+  win.on('minimize', () => { lock.hiddenAt = Date.now(); });
+  win.on('restore', () => { if (lock.hiddenAt && Date.now() - lock.hiddenAt > RELOCK_MS) relock(); lock.hiddenAt = 0; });
   // External links (Google Maps etc.) open in the normal browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
@@ -65,6 +104,7 @@ async function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  lock.file = path.join(app.getPath('userData'), 'lock.json');
   lib = new Library(path.join(app.getPath('userData'), 'library'));
   await lib.load();
   if (!lib.roots.length) {
@@ -77,6 +117,7 @@ app.whenReady().then(async () => {
   // pika://thumb/?p=<path>  pika://file/?p=<path>  pika://preview/?p=<path>
   protocol.handle('pika', async (request) => {
     const u = new URL(request.url);
+    if (!lock.unlocked) return new Response('locked', { status: 403 });
     const p = u.searchParams.get('p');
     if (!p) return new Response('missing', { status: 400 });
     try {

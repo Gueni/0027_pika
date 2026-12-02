@@ -22,6 +22,8 @@ data class Media(
     val isFavorite: Boolean,
     /** Trash expiry, epoch seconds (0 when not trashed). */
     val expiresAt: Long = 0L,
+    /** False when Android had no date taken for this file (dateTaken is then a fallback). */
+    val takenKnown: Boolean = true,
 )
 
 data class Album(

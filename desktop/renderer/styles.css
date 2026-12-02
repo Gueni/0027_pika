@@ -299,3 +299,29 @@ svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .menu button:disabled { opacity: .35; cursor: default; }
 .menu button svg { width: 18px; height: 18px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
+
+/* ---------- PIN lock ---------- */
+.lock { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--bg);
+  opacity: 0; pointer-events: none; transition: opacity .18s var(--ease); -webkit-app-region: drag; }
+.lock.show { opacity: 1; pointer-events: auto; }
+.lock-card { display: flex; flex-direction: column; align-items: center; -webkit-app-region: no-drag; }
+.lock-logo { width: 64px; height: 64px; border-radius: 20px; background: var(--grad); display: grid; place-items: center;
+  box-shadow: 0 10px 30px rgba(124, 90, 255, .45); margin-bottom: 20px; }
+.lock-logo svg { width: 30px; height: 30px; fill: #fff; }
+.lock h2 { margin: 0; font-size: 22px; font-weight: 600; }
+.lock p { margin: 8px 0 26px; color: var(--text2); font-size: 14px; min-height: 18px; }
+.lock p.err { color: #ff6b7d; }
+.dots { display: flex; gap: 18px; margin-bottom: 40px; }
+.dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--text2); transition: all .15s var(--ease); }
+.dots i.on { background: var(--primary); border-color: var(--primary); transform: scale(1.15); }
+.dots.err i.on { background: #ff6b7d; border-color: #ff6b7d; }
+.dots.shake { animation: shake .4s; }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-12px); } 40% { transform: translateX(12px); }
+  60% { transform: translateX(-8px); } 80% { transform: translateX(8px); } }
+.pad { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px 22px; }
+.pad button { width: 72px; height: 72px; border-radius: 50%; border: 0; background: var(--surface2); font-size: 26px; cursor: pointer;
+  transition: background .12s, transform .08s; }
+.pad button:hover { background: var(--surface3); }
+.pad button:active { transform: scale(.94); }
+.pad button.plain { background: transparent; font-size: 22px; }
+.pad button.plain[data-k="cancel"] { font-size: 14px; color: var(--text2); }

@@ -66,9 +66,9 @@ class MetaIndexer(
         // One-time re-scan when the reader improves (v2: iPhone .MOV locations).
         val prefs = context.getSharedPreferences("indexer", Context.MODE_PRIVATE)
         val recheck: Set<Long> = if (prefs.getInt("version", 1) < INDEX_VERSION) {
-            dao.idsWithoutLocation().toHashSet().also { prefs.edit().putInt("version", INDEX_VERSION).apply() }
+            dao.idsWithoutTaken().toHashSet()
         } else emptySet()
-        val todo = items.filter { stamps[it.id] != it.dateModified || (it.isVideo && it.id in recheck) }
+        val todo = items.filter { stamps[it.id] != it.dateModified || it.id in recheck }
         if (todo.isNotEmpty()) {
             _state.value = IndexState(true, 0, todo.size)
             val buf = ArrayList<MetaEntity>(64)
@@ -81,6 +81,8 @@ class MetaIndexer(
                 }
             }
         }
+        // Only mark the re-scan done once it finished (the app may be killed half-way).
+        prefs.edit().putInt("version", INDEX_VERSION).apply()
         _state.value = IndexState(false, todo.size, todo.size)
         geocode()
     }
@@ -89,6 +91,7 @@ class MetaIndexer(
         var latLng: DoubleArray? = null
         var make: String? = null
         var model: String? = null
+        var taken: Long? = null
         val original = try {
             MediaStore.setRequireOriginal(m.uri)
         } catch (_: Exception) {
@@ -101,6 +104,7 @@ class MetaIndexer(
                     r.setDataSource(context, original)
                     latLng = parseIso6709(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
                     make = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_AUTHOR)?.ifBlank { null }
+                    taken = parseVideoDate(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
                 } finally {
                     r.release()
                 }
@@ -115,6 +119,7 @@ class MetaIndexer(
                         if (ll != null && !(ll[0] == 0.0 && ll[1] == 0.0)) latLng = ll
                         make = exif.getAttribute(ExifInterface.TAG_MAKE)?.trim()?.ifBlank { null }
                         model = exif.getAttribute(ExifInterface.TAG_MODEL)?.trim()?.ifBlank { null }
+                        taken = parseExifDate(exif)
                     }
                 }
             }
@@ -129,6 +134,7 @@ class MetaIndexer(
             make = make,
             model = model,
             placeKey = ll?.let { placeKey(it[0], it[1]) },
+            taken = taken,
         )
     }
 
@@ -160,7 +166,41 @@ class MetaIndexer(
     }
 
     companion object {
-        private const val INDEX_VERSION = 2
+        private const val INDEX_VERSION = 4
+
+        private val EXIF_FMT = java.time.format.DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
+
+        /** EXIF date taken (local time of the camera, or with its stored offset). */
+        fun parseExifDate(exif: ExifInterface): Long? {
+            for ((tag, offTag) in listOf(
+                ExifInterface.TAG_DATETIME_ORIGINAL to ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                ExifInterface.TAG_DATETIME_DIGITIZED to ExifInterface.TAG_OFFSET_TIME_DIGITIZED,
+                ExifInterface.TAG_DATETIME to ExifInterface.TAG_OFFSET_TIME,
+            )) {
+                val raw = exif.getAttribute(tag)?.trim() ?: continue
+                try {
+                    val ldt = java.time.LocalDateTime.parse(raw.take(19), EXIF_FMT)
+                    if (ldt.year < 1990) continue
+                    val off = exif.getAttribute(offTag)?.trim()
+                    val zone = if (off != null) java.time.ZoneOffset.of(off) else java.time.ZoneId.systemDefault()
+                    return ldt.atZone(zone).toInstant().toEpochMilli()
+                } catch (_: Exception) {
+                }
+            }
+            return null
+        }
+
+        private val VIDEO_DATE = Regex("""(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})""")
+
+        /** MediaMetadataRetriever date, e.g. 20230205T124630.000Z (UTC). */
+        fun parseVideoDate(s: String?): Long? {
+            val m = VIDEO_DATE.find(s ?: return null) ?: return null
+            val g = m.groupValues.drop(1).map { it.toInt() }
+            if (g[0] < 1990) return null
+            return try {
+                java.time.ZonedDateTime.of(g[0], g[1], g[2], g[3], g[4], g[5], 0, java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+            } catch (_: Exception) { null }
+        }
 
         fun placeKey(lat: Double, lng: Double): String =
             String.format(Locale.US, "%.2f,%.2f", lat, lng)

@@ -62,7 +62,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val indexer = pika.indexer
 
     private val _media = MutableStateFlow<List<Media>>(emptyList())
-    val media: StateFlow<List<Media>> = _media.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
     private val _trash = MutableStateFlow<List<Media>>(emptyList())
@@ -81,6 +80,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .map { l -> l.associateBy { it.key } }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** All media, with dates Android missed filled in from the file's own EXIF / video metadata. */
+    val media: StateFlow<List<Media>> = combine(_media, meta) { list, mt ->
+        if (list.none { !it.takenKnown }) list
+        else list.map { m ->
+            if (m.takenKnown) m else mt[m.id]?.taken?.let { m.copy(dateTaken = it) } ?: m
+        }.sortedByDescending { it.dateTaken }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val albums: StateFlow<List<Album>> = media.map(::buildAlbums)
         .flowOn(Dispatchers.Default)

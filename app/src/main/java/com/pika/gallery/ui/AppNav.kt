@@ -1,5 +1,9 @@
 package com.pika.gallery.ui
 
+import com.pika.gallery.security.AppLock
+import com.pika.gallery.security.SetPinScreen
+import com.pika.gallery.security.UnlockScreen
+import androidx.compose.ui.input.pointer.pointerInput
 import android.net.Uri
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -105,11 +109,21 @@ fun PikaRoot(vm: MainViewModel) {
     }
     PikaTheme(settings) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (!granted) {
-                PermissionScreen(onGranted = { granted = true })
-            } else {
-                LaunchedEffect(Unit) { vm.onPermissionGranted() }
-                AppNav(vm)
+            val unlocked = AppLock.unlocked
+            // Once unlocked, the app stays composed underneath so re-locking keeps your place.
+            var opened by remember { mutableStateOf(false) }
+            if (unlocked) opened = true
+            // Load the library while the PIN is being typed, so it opens instantly.
+            if (granted) LaunchedEffect(Unit) { vm.onPermissionGranted() }
+            if (opened) {
+                if (!granted) PermissionScreen(onGranted = { granted = true })
+                else AppNav(vm)
+            }
+            if (!unlocked) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+                    if (AppLock.hasPin(ctx)) UnlockScreen()
+                    else SetPinScreen(onDone = { if (AppLock.biometricAvailable(ctx)) AppLock.setBiometricEnabled(ctx, true) })
+                }
             }
         }
     }

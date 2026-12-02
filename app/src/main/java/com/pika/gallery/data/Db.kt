@@ -20,6 +20,8 @@ data class MetaEntity(
     val make: String?,
     val model: String?,
     val placeKey: String?,
+    /** Date taken read from the file itself (EXIF / video metadata), epoch ms. */
+    val taken: Long? = null,
 )
 
 data class MetaStamp(val mediaId: Long, val dateModified: Long)
@@ -66,6 +68,9 @@ interface MetaDao {
 
     @Query("SELECT mediaId FROM meta WHERE lat IS NULL")
     suspend fun idsWithoutLocation(): List<Long>
+
+    @Query("SELECT mediaId FROM meta WHERE taken IS NULL")
+    suspend fun idsWithoutTaken(): List<Long>
 
     @Query("SELECT DISTINCT placeKey FROM meta WHERE placeKey IS NOT NULL AND placeKey NOT IN (SELECT `key` FROM places)")
     suspend fun unresolvedPlaceKeys(): List<String>
@@ -124,7 +129,7 @@ interface SyncDao {
 
 @Database(
     entities = [MetaEntity::class, PlaceEntity::class, SyncFolderEntity::class, UploadEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -135,6 +140,11 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "pika.db")
+                .addMigrations(object : androidx.room.migration.Migration(1, 2) {
+                    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE meta ADD COLUMN taken INTEGER")
+                    }
+                })
                 .fallbackToDestructiveMigration()
                 .build()
     }

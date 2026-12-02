@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('pika', {
   pickFolder: () => ipcRenderer.invoke('fs:pickFolder'),
   saveEdited: (p, dataUrl, overwrite) => ipcRenderer.invoke('fs:saveEdited', p, dataUrl, overwrite),
   setTheme: (mode) => ipcRenderer.invoke('app:theme', mode),
+  lockInfo: () => ipcRenderer.invoke('lock:info'),
+  setPin: (pin) => ipcRenderer.invoke('lock:set', pin),
+  checkPin: (pin) => ipcRenderer.invoke('lock:check', pin),
+  onLocked: (cb) => ipcRenderer.on('lock:locked', () => cb()),
   onChanged: (cb) => ipcRenderer.on('lib:changed', () => cb()),
   onStatus: (cb) => ipcRenderer.on('lib:status', (_, s) => cb(s)),
 });

@@ -52,6 +52,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pika.gallery.ui.MainViewModel
+import com.pika.gallery.security.AppLock
+import com.pika.gallery.security.SetPinScreen
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.pika.gallery.ui.components.BackTopBar
 import com.pika.gallery.ui.hasFullMediaAccess
 import com.pika.gallery.ui.mediaPermissions
@@ -72,6 +78,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenSync: () -> Unit
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         fullAccess = hasFullMediaAccess(ctx)
         vm.refresh()
+    }
+
+    var changingPin by remember { mutableStateOf(false) }
+    var bio by remember { mutableStateOf(AppLock.biometricEnabled(ctx)) }
+    if (changingPin) {
+        Dialog(onDismissRequest = { changingPin = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            SetPinScreen(title = "Choose a new PIN", onCancel = { changingPin = false }, onDone = { changingPin = false; vm.messages.tryEmit("PIN changed") })
+        }
     }
 
     Scaffold(topBar = { BackTopBar("Settings", null, onBack) }) { padding ->
@@ -133,6 +147,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenSync: () -> Unit
                 if (!vm.indexer.hasLocationPermission()) {
                     SettingRow(Icons.Rounded.Refresh, "Allow media location", "Needed to read GPS from photos") {
                         permLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))
+                    }
+                }
+            }
+
+            Group("Privacy & lock") {
+                SettingRow(Icons.Rounded.Pin, "Change PIN", "Pika asks for your 4-digit PIN every time it opens") { changingPin = true }
+                if (AppLock.biometricAvailable(ctx)) {
+                    SwitchRow(Icons.Rounded.Fingerprint, "Unlock with fingerprint or face", "You can still use the PIN anytime", bio) {
+                        AppLock.setBiometricEnabled(ctx, it); bio = it
                     }
                 }
             }

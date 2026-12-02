@@ -20,6 +20,7 @@ const P = {
   info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   del: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
   folder: 'M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
   slideshow: 'M10 8v8l5-4-5-4zm9-5H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14z',
   more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
@@ -721,6 +722,8 @@ async function settingsView(host) {
         <span>${st.roots.some((r) => /photos/i.test(r)) ? 'D:\\PHOTOS is kept in sync with Google Drive by the Drive app — changes here reach your phone and tablet automatically.' : 'Add your Google Drive folder to see the same library as on your phone.'}</span></div></div>
       <div class="srow"><div class="t"><b>Rescan library</b><span>Re-read new or changed files</span></div><button class="btn" id="rescan">${ico('refresh')}Rescan</button></div>
     </div>
+    <div class="group-title">Privacy</div>
+    <div class="group"><div class="srow"><div class="ib">${ico('lock')}</div><div class="t"><b>PIN lock</b><span>Pika asks for your 4-digit PIN every time it opens</span></div><button class="btn" id="changePin">Change PIN</button></div></div>
     <div class="group-title">About</div>
     <div class="group"><div class="srow"><div class="t"><b>Pika for Windows 1.0</b><span>Maps © Esri & OpenStreetMap contributors · Places by OpenStreetMap Nominatim</span></div></div></div>
   </div>`;
@@ -729,6 +732,7 @@ async function settingsView(host) {
   $('#addRoot').onclick = async () => { await window.pika.addRoot(); await refresh(); go('settings'); };
   host.querySelectorAll('[data-th]').forEach((b) => (b.onclick = () => { applyTheme(b.dataset.th); go('settings'); }));
   $('#colsSet').oninput = (e) => setCols(+e.target.value);
+  $('#changePin').onclick = () => showLock('change');
   $('#rescan').onclick = async () => { toast('Rescanning…'); await window.pika.rescan(); await refresh(); toast('Library up to date'); };
 }
 
@@ -1298,4 +1302,93 @@ async function init() {
   window.pika.onChanged(() => { clearTimeout(t); t = setTimeout(() => refresh(true), 800); });
 }
 
-init();
+// ---------------------------------------------------------------- PIN lock
+let started = false;
+let lockOpen = false;
+
+/** mode: 'unlock' | 'create' | 'change' */
+function showLock(mode) {
+  if (lockOpen) return;
+  lockOpen = true;
+  const el = $('#lock');
+  let pin = '', first = null, busy = false, timer = null;
+  const titles = { unlock: 'Enter your PIN', create: 'Create a 4-digit PIN', change: 'Choose a new PIN' };
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', mode === 'change' ? 'cancel' : '', '0', 'del'];
+  el.innerHTML = `<div class="lock-card">
+    <div class="lock-logo">${ico('lock')}</div>
+    <h2 id="lockTitle"></h2><p id="lockSub">&nbsp;</p>
+    <div class="dots" id="dots">${'<i></i>'.repeat(4)}</div>
+    <div class="pad">${keys.map((k) => (k === '' ? '<span></span>'
+      : `<button data-k="${k}" class="${k.length > 1 ? 'plain' : ''}">${k === 'del' ? '⌫' : k === 'cancel' ? 'Cancel' : k}</button>`)).join('')}</div>
+  </div>`;
+  el.classList.add('show');
+  const title = (t) => ($('#lockTitle').textContent = t);
+  const sub = (t, err) => { const s = $('#lockSub'); s.textContent = t || ' '; s.classList.toggle('err', !!err); };
+  const dots = () => $('#dots').querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < pin.length));
+  title(titles[mode]);
+  sub(mode === 'unlock' ? '' : 'You will need it every time you open Pika');
+
+  const fail = (msg) => {
+    sub(msg, true);
+    const d = $('#dots');
+    d.classList.add('err', 'shake');
+    setTimeout(() => { d.classList.remove('err', 'shake'); pin = ''; dots(); busy = false; }, 420);
+  };
+  const countdown = (s) => {
+    clearInterval(timer); busy = true; pin = ''; dots();
+    const tick = () => {
+      if (s <= 0) { clearInterval(timer); busy = false; sub(''); return; }
+      sub(`Too many tries — wait ${s--} s`, true);
+    };
+    tick(); timer = setInterval(tick, 1000);
+  };
+  const close = () => {
+    clearInterval(timer);
+    document.removeEventListener('keydown', onKey, true);
+    lockOpen = false;
+    el.classList.remove('show');
+    setTimeout(() => { if (!lockOpen) el.innerHTML = ''; }, 200);
+    if (!started) { started = true; init(); }
+  };
+  const submit = async () => {
+    busy = true;
+    if (mode === 'unlock') {
+      const r = await window.pika.checkPin(pin);
+      if (r.ok) return close();
+      if (r.wait) return countdown(r.wait);
+      return fail(`Wrong PIN · ${r.left} ${r.left === 1 ? 'try' : 'tries'} left`);
+    }
+    if (first === null) { first = pin; pin = ''; dots(); busy = false; title('Type it again to confirm'); sub(''); return; }
+    if (first !== pin) { first = null; title(titles[mode]); return fail('PINs did not match — start again'); }
+    await window.pika.setPin(pin);
+    if (mode === 'change') toast('PIN changed');
+    close();
+  };
+  const press = (k) => {
+    if (k === 'cancel') return close();
+    if (k === 'del') { if (!busy) { pin = pin.slice(0, -1); dots(); } return; }
+    if (busy || pin.length >= 4) return;
+    pin += k; dots();
+    if (pin.length === 4) submit();
+  };
+  const onKey = (e) => {
+    if (/^[0-9]$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('del');
+    else if (e.key === 'Escape' && mode === 'change') press('cancel');
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  document.addEventListener('keydown', onKey, true);
+  el.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => press(b.dataset.k)));
+  if (mode === 'unlock') window.pika.lockInfo().then((i) => { if (i.wait) countdown(i.wait); });
+}
+
+async function boot() {
+  applyTheme(S.theme);
+  const info = await window.pika.lockInfo();
+  if (info.unlocked) { started = true; init(); return; }
+  showLock(info.hasPin ? 'unlock' : 'create');
+}
+window.pika.onLocked(() => showLock('unlock'));
+
+boot();
